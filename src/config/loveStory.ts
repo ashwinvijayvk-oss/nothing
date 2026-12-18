@@ -28,6 +28,12 @@ export interface OurMemoryCard {
   detail: string;
 }
 
+export interface VideoPlaylistItem {
+  id: number;
+  title: string;
+  src: string;
+}
+
 export interface SlideTheme {
   id: number;
   name: string;
@@ -96,6 +102,7 @@ export interface LoveStoryConfig {
     };
   };
   polaroids: PolaroidMemory[];
+  videoPlaylist: VideoPlaylistItem[];
   azhagiyeLyrics: SyncedLyricLine[];
   ourMemories: OurMemoryCard[];
 }
@@ -109,8 +116,8 @@ export const LOVE_STORY: LoveStoryConfig = {
   birthDateDisplay: '06 · 11 · 2007',
   senderName: 'Ashwin',
   soundtrack: {
-    title: 'Kanna Veesi',
-    artist: 'Candlelight Theme',
+    title: 'Azhagiye',
+    artist: 'For Nandhu',
     src: '/music/our-song.mp3',
   },
   slideThemes: [
@@ -405,6 +412,17 @@ export const LOVE_STORY: LoveStoryConfig = {
         },
       ],
     },
+  ],
+  videoPlaylist: [
+    { id: 1, title: 'Memory Clip 1', src: '/videos/clip-1.mp4' },
+    { id: 2, title: 'Memory Clip 2', src: '/videos/clip-2.mp4' },
+    { id: 3, title: 'Memory Clip 3', src: '/videos/clip-3.mp4' },
+    { id: 4, title: 'Memory Clip 4', src: '/videos/clip-4.mp4' },
+    { id: 5, title: 'Memory Clip 5', src: '/videos/clip-5.mp4' },
+    { id: 6, title: 'Memory Clip 6', src: '/videos/clip-6.mp4' },
+    { id: 7, title: 'Memory Clip 7', src: '/videos/clip-7.mp4' },
+    { id: 8, title: 'Memory Clip 8', src: '/videos/clip-8.mp4' },
+    { id: 9, title: 'Memory Clip 9', src: '/videos/clip-9.mp4' },
   ],
   azhagiyeLyrics: [
     { time: 0, line: '♪  Azhagiye  ♪' },

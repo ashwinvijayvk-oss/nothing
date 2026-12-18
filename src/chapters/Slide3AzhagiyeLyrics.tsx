@@ -1,106 +1,343 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { LOVE_STORY } from '../config/loveStory';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { LOVE_STORY, type VideoPlaylistItem } from '../config/loveStory';
 import { audioController } from '../utils/audioController';
+import { SAMPLE_LYRICS, type LyricLineItem } from '../utils/lyricsParser';
 
-const SEAMLESS_STAGE_CLASS =
-  'relative w-full max-w-[min(1920px,calc(100dvh*16/9))] aspect-[16/9] max-h-[100dvh] overflow-hidden bg-[#0B0709]';
+const DEFAULT_FALLBACK_DURATION_SEC = 225;
+const DEFAULT_FALLBACK_START_SEC = 14.0;
+const INSTRUMENTAL_GAP_MIN_SEC = 6;
+const COLOR_SAMPLE_INTERVAL_MS = 500;
 
-const SEAMLESS_EDGE_VIGNETTE = [
-  'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.52) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.52) 96%, #0B0709 100%)',
-  'linear-gradient(to bottom, #0B0709 0%, rgba(11,7,9,0.48) 4%, transparent 13%, transparent 86%, rgba(11,7,9,0.56) 95%, #0B0709 100%)',
-].join(', ');
+const DEFAULT_BLOBS: [string, string, string, string] = [
+  'rgba(168, 52, 82, 0.72)',
+  'rgba(196, 134, 68, 0.62)',
+  'rgba(86, 36, 112, 0.68)',
+  'rgba(132, 34, 58, 0.64)',
+];
 
-const FALLBACK_START_SEC = 15.5;
-const LYRICS_LOOP_END_SEC = 126;
+// Subtle 4% SVG film-grain tile (static overlay, zero animation overhead)
+const FILM_GRAIN_SVG =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E";
+
+/**
+ * Samples the active video frame onto a hidden 16x9 canvas and extracts 4 dominant colors.
+ */
+function extractDominantColors(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement
+): [string, string, string, string] | null {
+  if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return null;
+  }
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  try {
+    ctx.drawImage(video, 0, 0, 16, 9);
+    const { data } = ctx.getImageData(0, 0, 16, 9);
+    const quads = [
+      { r: 0, g: 0, b: 0, w: 0 },
+      { r: 0, g: 0, b: 0, w: 0 },
+      { r: 0, g: 0, b: 0, w: 0 },
+      { r: 0, g: 0, b: 0, w: 0 },
+    ];
+
+    for (let y = 0; y < 9; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const idx = (y * 16 + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const luma = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+        if (luma < 0.08) continue;
+
+        const sat = max === 0 ? 0 : (max - min) / max;
+        const weight = 0.35 + sat * 1.6 + (1 - Math.abs(luma - 0.52)) * 0.6;
+        const qIdx = (y >= 4 ? 2 : 0) + (x >= 8 ? 1 : 0);
+        quads[qIdx].r += r * weight;
+        quads[qIdx].g += g * weight;
+        quads[qIdx].b += b * weight;
+        quads[qIdx].w += weight;
+      }
+    }
+
+    const colors = quads.map((q, i) => {
+      if (q.w <= 0.001) return DEFAULT_BLOBS[i];
+      const r = Math.min(235, Math.max(38, Math.round((q.r / q.w) * 1.08)));
+      const g = Math.min(220, Math.max(24, Math.round((q.g / q.w) * 1.02)));
+      const b = Math.min(235, Math.max(32, Math.round((q.b / q.w) * 1.06)));
+      return `rgba(${r}, ${g}, ${b}, 0.72)`;
+    });
+
+    return [colors[0], colors[1], colors[2], colors[3]];
+  } catch {
+    return null;
+  }
+}
 
 export const Slide3AzhagiyeLyrics: React.FC = () => {
-  const lyrics = LOVE_STORY.azhagiyeLyrics;
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [leftImgError, setLeftImgError] = useState(false);
-  const [bgImgError, setBgImgError] = useState(false);
+  const playlist: VideoPlaylistItem[] = LOVE_STORY.videoPlaylist;
+  const lyrics: LyricLineItem[] = SAMPLE_LYRICS;
+
+  const [activeSlot, setActiveSlot] = useState<'A' | 'B'>('A');
+  const [slotSrc, setSlotSrc] = useState<{ A: string; B: string }>(() => ({
+    A: playlist[0]?.src ?? '',
+    B: playlist[1]?.src ?? '',
+  }));
+
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [effectiveTime, setEffectiveTime] = useState(DEFAULT_FALLBACK_START_SEC);
   const [trackOffsetY, setTrackOffsetY] = useState(0);
 
-  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const fallbackClockRef = useRef(FALLBACK_START_SEC);
-  const lastRafRef = useRef<number | null>(null);
+  // Dual-layer ambient color blobs for smooth 1.5s opacity crossfades
+  const [blobLayers, setBlobLayers] = useState<{
+    active: '0' | '1';
+    0: [string, string, string, string];
+    1: [string, string, string, string];
+  }>({
+    active: '0',
+    0: DEFAULT_BLOBS,
+    1: DEFAULT_BLOBS,
+  });
 
-  const findActiveLineIndex = useCallback(
+  const videoARef = useRef<HTMLVideoElement | null>(null);
+  const videoBRef = useRef<HTMLVideoElement | null>(null);
+  const samplerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bassContainerRef = useRef<HTMLDivElement | null>(null);
+  const lyricsListRef = useRef<HTMLDivElement | null>(null);
+  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const playedIndicesRef = useRef<Set<number>>(new Set([0]));
+  const activeSlotRef = useRef(activeSlot);
+  activeSlotRef.current = activeSlot;
+  const slotSrcRef = useRef(slotSrc);
+  slotSrcRef.current = slotSrc;
+  const playlistCompleteRef = useRef(false);
+  const preloadTimerRef = useRef<number | null>(null);
+  const fallbackClockRef = useRef(DEFAULT_FALLBACK_START_SEC);
+
+  useEffect(() => {
+    return () => {
+      if (preloadTimerRef.current !== null) {
+        window.clearTimeout(preloadTimerRef.current);
+      }
+    };
+  }, []);
+
+  const getActiveVideo = useCallback(
+    () => (activeSlotRef.current === 'A' ? videoARef.current : videoBRef.current),
+    []
+  );
+
+  // Autoplay Clip 1 cleanly in slot A (muted so Azhagiye audio plays uninterrupted)
+  useEffect(() => {
+    const vidA = videoARef.current;
+    if (vidA && slotSrc.A) {
+      vidA.loop = false;
+      vidA.muted = true;
+      const p = vidA.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => undefined);
+      }
+    }
+  }, [slotSrc.A]);
+
+  const findNextUnplayedIndex = useCallback(
+    (played: Set<number>): number => {
+      for (let i = 0; i < playlist.length; i += 1) {
+        if (!played.has(i)) return i;
+      }
+      return -1;
+    },
+    [playlist.length]
+  );
+
+  // Advance sequentially (1 -> 2 -> ... -> 9) with zero repetition via dual-video buffer
+  const advanceToNextUnplayed = useCallback(() => {
+    if (playlistCompleteRef.current) return;
+    if (preloadTimerRef.current !== null) {
+      window.clearTimeout(preloadTimerRef.current);
+      preloadTimerRef.current = null;
+    }
+
+    const nextIdx = findNextUnplayedIndex(playedIndicesRef.current);
+    if (nextIdx === -1) {
+      // Hold cleanly on the final frame of clip 9 without replaying earlier clips
+      playlistCompleteRef.current = true;
+      return;
+    }
+
+    playedIndicesRef.current.add(nextIdx);
+    const currSlot = activeSlotRef.current;
+    const nextSlot: 'A' | 'B' = currSlot === 'A' ? 'B' : 'A';
+    const nextVid = nextSlot === 'A' ? videoARef.current : videoBRef.current;
+    const targetSrc = playlist[nextIdx].src;
+
+    const startAndFlip = () => {
+      if (nextVid) {
+        nextVid.loop = false;
+        nextVid.muted = true;
+        try {
+          nextVid.currentTime = 0;
+        } catch {
+          // Ignore seek before ready
+        }
+        const p = nextVid.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => undefined);
+        }
+      }
+
+      setActiveSlot(nextSlot);
+      activeSlotRef.current = nextSlot;
+
+      // After 0.5s opacity crossfade, preload the next unplayed clip into the old slot
+      preloadTimerRef.current = window.setTimeout(() => {
+        preloadTimerRef.current = null;
+        const followingIdx = findNextUnplayedIndex(playedIndicesRef.current);
+        if (followingIdx !== -1) {
+          const followingSrc = playlist[followingIdx].src;
+          if (slotSrcRef.current[currSlot] !== followingSrc) {
+            setSlotSrc((prev) => {
+              const updated = { ...prev, [currSlot]: followingSrc };
+              slotSrcRef.current = updated;
+              return updated;
+            });
+          }
+        }
+      }, 520);
+    };
+
+    if (slotSrcRef.current[nextSlot] !== targetSrc) {
+      setSlotSrc((prev) => {
+        const updated = { ...prev, [nextSlot]: targetSrc };
+        slotSrcRef.current = updated;
+        return updated;
+      });
+      if (nextVid) {
+        nextVid.src = targetSrc;
+        nextVid.load();
+      }
+      startAndFlip();
+    } else {
+      startAndFlip();
+    }
+  }, [findNextUnplayedIndex, playlist]);
+
+  const handleVideoEnded = useCallback(
+    (slot: 'A' | 'B') => {
+      if (slot !== activeSlotRef.current) return;
+      advanceToNextUnplayed();
+    },
+    [advanceToNextUnplayed]
+  );
+
+  // Sample active video frame onto hidden 16x9 canvas every ~500ms for ambient color blobs
+  useEffect(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 9;
+    samplerCanvasRef.current = canvas;
+
+    const sampleColors = () => {
+      const vid = getActiveVideo();
+      if (!vid || !samplerCanvasRef.current) return;
+      const extracted = extractDominantColors(vid, samplerCanvasRef.current);
+      if (!extracted) return;
+
+      setBlobLayers((prev) => {
+        const nextKey: '0' | '1' = prev.active === '0' ? '1' : '0';
+        return {
+          ...prev,
+          active: nextKey,
+          [nextKey]: extracted,
+        };
+      });
+    };
+
+    const initialSample = window.setTimeout(sampleColors, 220);
+    const interval = window.setInterval(sampleColors, COLOR_SAMPLE_INTERVAL_MS);
+
+    return () => {
+      window.clearTimeout(initialSample);
+      window.clearInterval(interval);
+    };
+  }, [getActiveVideo]);
+
+  const syncClockAndLyrics = useCallback(
     (timeSec: number) => {
-      if (lyrics.length === 0) return 0;
-      const t = Math.max(0, timeSec);
-      let matched = 0;
+      setEffectiveTime(timeSec);
+      if (lyrics.length === 0) {
+        setActiveIndex(-1);
+        return;
+      }
+      let matched = -1;
       for (let i = 0; i < lyrics.length; i += 1) {
-        if (t >= lyrics[i].time) {
+        if (timeSec >= lyrics[i].time) {
           matched = i;
         } else {
           break;
         }
       }
-      return matched;
+      setActiveIndex((prev) => (prev === matched ? prev : matched));
     },
     [lyrics]
   );
 
-  // Preload both Slide 3 images
-  useEffect(() => {
-    ['/images/nandhu-left.jpg', '/images/nandhu-bg.jpg'].forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
-  }, []);
-
-  // Drive active lyric line from audio.currentTime in real time (smooth fallback if no MP3 loaded)
+  // Real-time rAF sync against audio.currentTime (or clip/clock fallback) + bass scaling (1.0 -> 1.08)
   useEffect(() => {
     let rafId: number | null = null;
-    lastRafRef.current = null;
+    let lastTime = performance.now();
 
-    const syncFromAudio = (now: number) => {
-      if (lastRafRef.current === null) {
-        lastRafRef.current = now;
-      }
-      const dt = Math.min(0.1, Math.max(0, (now - lastRafRef.current) / 1000));
-      lastRafRef.current = now;
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
 
-      const snap = audioController.getSnapshot();
-      const audioLive = audioController.isAudioElementPlaying() || snap.isPlaying;
-
-      let effectiveTime: number;
-      if (audioLive) {
-        effectiveTime = audioController.getCurrentTime();
+      if (audioController.hasLoadedAudio()) {
+        syncClockAndLyrics(audioController.getCurrentTime());
       } else {
+        const maxLyricTime =
+          lyrics.length > 0
+            ? Math.max(DEFAULT_FALLBACK_DURATION_SEC, lyrics[lyrics.length - 1].time + 12)
+            : DEFAULT_FALLBACK_DURATION_SEC;
         fallbackClockRef.current += dt;
-        if (fallbackClockRef.current > LYRICS_LOOP_END_SEC) {
-          fallbackClockRef.current = FALLBACK_START_SEC;
+        if (fallbackClockRef.current >= maxLyricTime) {
+          fallbackClockRef.current = 0;
         }
-        effectiveTime = fallbackClockRef.current;
+        syncClockAndLyrics(fallbackClockRef.current);
       }
 
-      const nextIdx = findActiveLineIndex(effectiveTime);
-      setActiveIndex((prev) => (prev === nextIdx ? prev : nextIdx));
-      rafId = requestAnimationFrame(syncFromAudio);
+      if (bassContainerRef.current) {
+        const bass = audioController.getBassLevel();
+        const scale = 1 + bass * 0.08;
+        bassContainerRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+      }
+
+      rafId = requestAnimationFrame(tick);
     };
 
-    const unsubscribe = audioController.subscribe((snap) => {
-      if (snap.isPlaying) {
-        const idx = findActiveLineIndex(snap.currentTime);
-        setActiveIndex((prev) => (prev === idx ? prev : idx));
-      }
-    });
-
-    rafId = requestAnimationFrame(syncFromAudio);
+    rafId = requestAnimationFrame(tick);
     return () => {
-      unsubscribe();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [findActiveLineIndex]);
+  }, [lyrics, syncClockAndLyrics]);
 
+  // Measure active lyric line offset to keep active line anchored at y = 380px
   const recalcTrackOffset = useCallback(() => {
-    const activeEl = lineRefs.current[activeIndex];
+    const targetIdx = activeIndex >= 0 ? activeIndex : 0;
+    const activeEl = lineRefs.current[targetIdx];
     if (!activeEl) return;
-    const centerY = activeEl.offsetTop + activeEl.offsetHeight / 2;
-    setTrackOffsetY(-centerY);
+    setTrackOffsetY(-activeEl.offsetTop);
   }, [activeIndex]);
 
   useLayoutEffect(() => {
@@ -108,171 +345,383 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
   }, [recalcTrackOffset]);
 
   useEffect(() => {
-    const listEl = listRef.current;
-    if (!listEl || typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', recalcTrackOffset);
-      return () => window.removeEventListener('resize', recalcTrackOffset);
-    }
-
-    const ro = new ResizeObserver(() => {
-      recalcTrackOffset();
-    });
+    const listEl = lyricsListRef.current;
+    if (!listEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => recalcTrackOffset());
     ro.observe(listEl);
     return () => ro.disconnect();
   }, [recalcTrackOffset]);
 
-  const lineStyles = useMemo(
-    () =>
-      lyrics.map((_, idx) => {
-        const distance = Math.abs(idx - activeIndex);
-        const isActive = distance === 0;
-        const isNear = distance === 1;
-        return {
-          isActive,
-          scale: isActive ? 1.04 : isNear ? 0.96 : 0.92,
-          opacity: isActive ? 1 : isNear ? 0.44 : 0.22,
-          blurClass: isActive ? '' : isNear ? 'blur-[1.3px]' : 'blur-[2.4px]',
-        };
-      }),
-    [activeIndex, lyrics]
+  // Click-to-seek on any lyric line
+  const seekTo = useCallback(
+    (targetSeconds: number) => {
+      const clamped = Math.max(0, targetSeconds);
+      if (audioController.hasLoadedAudio()) {
+        audioController.seek(clamped);
+      } else {
+        fallbackClockRef.current = clamped;
+      }
+      syncClockAndLyrics(clamped);
+    },
+    [syncClockAndLyrics]
   );
+
+  // Detect instrumental gaps > 6s for three pulsing dots
+  const showInstrumentalDots = useMemo(() => {
+    if (lyrics.length === 0) return false;
+    if (effectiveTime < lyrics[0].time) {
+      return lyrics[0].time > INSTRUMENTAL_GAP_MIN_SEC;
+    }
+    if (activeIndex >= 0 && activeIndex < lyrics.length - 1) {
+      const curr = lyrics[activeIndex];
+      const next = lyrics[activeIndex + 1];
+      const gap = next.time - curr.time;
+      return gap > INSTRUMENTAL_GAP_MIN_SEC && effectiveTime - curr.time > 4.2;
+    }
+    return false;
+  }, [activeIndex, effectiveTime, lyrics]);
 
   return (
     <motion.section
-      aria-label="Azhagiye synced lyrics"
+      aria-label="Azhagiye — Uncropped Memories & Synced Lyrics"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.8, ease: 'easeOut' }}
-      className="relative flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#0B0709] select-none"
-      style={{ willChange: 'opacity' }}
+      className="relative h-full w-full aspect-[16/9] overflow-hidden bg-[#0B0709] select-none font-apple"
+      style={{
+        background:
+          'linear-gradient(135deg, #0B0709 0%, #141418 52%, #0B0709 100%)',
+        willChange: 'opacity',
+      }}
     >
+      {/* Dynamic color-blob background driven by active clip frames + bass scaling (1.0 -> 1.08) */}
       <div
-        className={SEAMLESS_STAGE_CLASS}
+        ref={bassContainerRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        style={{ willChange: 'transform', transformOrigin: 'center center' }}
+      >
+        {(['0', '1'] as const).map((layerKey) => {
+          const colors = blobLayers[layerKey];
+          const isLayerActive = blobLayers.active === layerKey;
+          return (
+            <div
+              key={layerKey}
+              className="absolute inset-0 transition-opacity duration-[1500ms] ease-in-out"
+              style={{
+                opacity: isLayerActive ? 1 : 0,
+                willChange: 'opacity',
+              }}
+            >
+              <div
+                className="animate-blob-a absolute -left-[180px] -top-[220px] h-[1150px] w-[1150px] rounded-full blur-[120px]"
+                style={{
+                  background: `radial-gradient(circle, ${colors[0]} 0%, transparent 70%)`,
+                  willChange: 'transform',
+                }}
+              />
+              <div
+                className="animate-blob-b absolute right-[-220px] -top-[160px] h-[1150px] w-[1150px] rounded-full blur-[120px]"
+                style={{
+                  background: `radial-gradient(circle, ${colors[1]} 0%, transparent 70%)`,
+                  willChange: 'transform',
+                }}
+              />
+              <div
+                className="animate-blob-c absolute -bottom-[260px] left-[160px] h-[1150px] w-[1150px] rounded-full blur-[120px]"
+                style={{
+                  background: `radial-gradient(circle, ${colors[2]} 0%, transparent 70%)`,
+                  willChange: 'transform',
+                }}
+              />
+              <div
+                className="animate-blob-d absolute -bottom-[200px] right-[80px] h-[1150px] w-[1150px] rounded-full blur-[120px]"
+                style={{
+                  background: `radial-gradient(circle, ${colors[3]} 0%, transparent 70%)`,
+                  willChange: 'transform',
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Subtle contrast vignette & outer-edge framing for crisp lyric legibility */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1]"
         style={{
-          WebkitMaskImage:
-            'radial-gradient(ellipse 98% 96% at 50% 50%, black 72%, rgba(0,0,0,0.72) 89%, transparent 100%)',
-          maskImage:
-            'radial-gradient(ellipse 98% 96% at 50% 50%, black 72%, rgba(0,0,0,0.72) 89%, transparent 100%)',
+          background:
+            'radial-gradient(ellipse 92% 88% at 52% 48%, transparent 38%, rgba(11, 7, 9, 0.56) 100%), linear-gradient(90deg, rgba(11, 7, 9, 0.58) 0%, rgba(11, 7, 9, 0.28) 46%, rgba(11, 7, 9, 0.16) 100%)',
+        }}
+      />
+
+      {/* Subtle 4% film grain overlay */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[2] opacity-[0.04]"
+        style={{
+          backgroundImage: `url("${FILM_GRAIN_SVG}")`,
+          backgroundRepeat: 'repeat',
+        }}
+      />
+
+      {/* ==================================================================== */}
+      {/* LEFT AREA: FULL UNCROPPED 9-CLIP VISUALS (NO PLAYER BOX OR CONTROLS) */}
+      {/* left: 110px; top: 150px; max-width: 760px; max-height: 780px;        */}
+      {/* ==================================================================== */}
+      <div
+        className="absolute z-10 flex flex-col items-center justify-center"
+        style={{
+          left: '110px',
+          top: '150px',
+          width: '760px',
+          height: '780px',
         }}
       >
-        {/* Heavily blurred second photo background */}
-        {!bgImgError && (
-          <img
-            src="/images/nandhu-bg.jpg"
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            onError={() => setBgImgError(true)}
-            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-[54px] saturate-150 brightness-[0.42] select-none"
-          />
-        )}
-
-        {/* Deep Apple Music espresso-plum atmospheric wash */}
+        {/* Single-cell transparent stack so both clips center naturally with zero box/cropping */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          className="grid place-items-center"
           style={{
-            background:
-              'radial-gradient(circle at 28% 50%, rgba(229, 201, 154, 0.12) 0%, rgba(22, 8, 13, 0.62) 48%, rgba(11, 7, 9, 0.86) 100%)',
+            maxWidth: '760px',
+            maxHeight: '720px',
           }}
-        />
+        >
+          <video
+            ref={videoARef}
+            src={slotSrc.A || undefined}
+            muted
+            playsInline
+            autoPlay
+            loop={false}
+            preload="auto"
+            onEnded={() => handleVideoEnded('A')}
+            className="pointer-events-none select-none transition-opacity duration-500 ease-out"
+            style={{
+              gridArea: '1 / 1',
+              width: 'auto',
+              height: 'auto',
+              maxWidth: '760px',
+              maxHeight: '720px',
+              objectFit: 'contain',
+              borderRadius: '14px',
+              opacity: activeSlot === 'A' ? 1 : 0,
+              boxShadow: '0 26px 70px rgba(0, 0, 0, 0.55)',
+              willChange: 'opacity',
+            }}
+          />
+          <video
+            ref={videoBRef}
+            src={slotSrc.B || undefined}
+            muted
+            playsInline
+            loop={false}
+            preload="auto"
+            onEnded={() => handleVideoEnded('B')}
+            className="pointer-events-none select-none transition-opacity duration-500 ease-out"
+            style={{
+              gridArea: '1 / 1',
+              width: 'auto',
+              height: 'auto',
+              maxWidth: '760px',
+              maxHeight: '720px',
+              objectFit: 'contain',
+              borderRadius: '14px',
+              opacity: activeSlot === 'B' ? 1 : 0,
+              boxShadow: '0 26px 70px rgba(0, 0, 0, 0.55)',
+              willChange: 'opacity',
+            }}
+          />
+        </div>
 
-        {/* Subtle 4-edge seamless vignette */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1]"
-          style={{ background: SEAMLESS_EDGE_VIGNETTE }}
-        />
+        {/* Clean bold title "Azhagiye" only */}
+        <h1
+          className="mt-6 m-0 text-center font-bold tracking-tight text-white"
+          style={{
+            fontSize: '40px',
+            lineHeight: 1.15,
+            letterSpacing: '-0.02em',
+            textShadow: '0 2px 22px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          Azhagiye
+        </h1>
+      </div>
 
-        {/* Two-column Apple Music stage (1920x1080) */}
-        <div className="relative z-10 mx-auto grid h-full w-full max-w-[1520px] grid-cols-1 items-center gap-8 px-10 py-10 md:grid-cols-12 md:gap-12 md:px-20">
-          {/* Left Column: Unedited first photo in champagne-gold rounded card + bold title "Azhagiye" only */}
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.85, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
-            className="flex flex-col items-center justify-center md:col-span-5"
-            style={{ willChange: 'transform, opacity' }}
-          >
-            <div
-              className="relative w-full max-w-[400px] aspect-[4/5] overflow-hidden rounded-[28px] border border-[#E5C99A]/65 bg-[#140C0E]"
-              style={{
-                boxShadow:
-                  '0 28px 72px rgba(0, 0, 0, 0.68), 0 0 44px rgba(229, 201, 154, 0.2)',
-              }}
-            >
-              {!leftImgError && (
-                <img
-                  src="/images/nandhu-left.jpg"
-                  alt="Nandhu"
-                  draggable={false}
-                  onError={() => setLeftImgError(true)}
-                  className="h-full w-full object-cover object-center select-none"
-                />
-              )}
-            </div>
-
-            <h1
-              className="mt-7 text-center font-sans text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-[#FFF7F2]"
-              style={{
-                textShadow:
-                  '0 2px 24px rgba(229, 201, 154, 0.26), 0 4px 16px rgba(0, 0, 0, 0.72)',
-              }}
-            >
-              Azhagiye
-            </h1>
-          </motion.div>
-
-          {/* Right Column: Real-time synced lyrics driven by audio.currentTime */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.85, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="relative h-[56dvh] md:h-[72%] w-full overflow-hidden lyrics-fade-mask md:col-span-7"
-            style={{ willChange: 'transform, opacity' }}
-          >
+      {/* ==================================================================== */}
+      {/* RIGHT AREA: REAL-TIME SYNCED LYRICS (left: 980px; width: 860px)      */}
+      {/* ==================================================================== */}
+      <div
+        className="lyrics-fade-mask absolute top-0 z-10 overflow-hidden"
+        style={{
+          left: '980px',
+          width: '860px',
+          height: '1080px',
+        }}
+      >
+        {/* Three pulsing dots for instrumental gaps > 6s */}
+        <AnimatePresence>
+          {showInstrumentalDots && (
             <motion.div
-              ref={listRef}
-              animate={{ y: trackOffsetY }}
-              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-x-0 top-1/2 flex flex-col items-center px-4 text-center"
-              style={{ willChange: 'transform' }}
+              key="instrumental-dots"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ duration: 0.45 }}
+              className="pointer-events-none absolute left-0 flex items-center gap-3.5"
+              style={{
+                top: activeIndex < 0 ? '395px' : '295px',
+                willChange: 'transform, opacity',
+              }}
             >
-              {lyrics.map((item, idx) => {
-                const st = lineStyles[idx];
-                return (
-                  <div
-                    key={`${item.time}-${idx}`}
-                    ref={(el) => {
-                      lineRefs.current[idx] = el;
-                    }}
-                    className="py-3.5 sm:py-4 w-full flex justify-center"
-                  >
-                    <motion.p
-                      animate={{
-                        scale: st.scale,
-                        opacity: st.opacity,
-                      }}
-                      transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-                      className={`max-w-2xl font-sans text-xl sm:text-2xl md:text-[32px] leading-snug tracking-tight ${
-                        st.isActive
-                          ? 'font-bold text-white'
-                          : `font-semibold text-[#FFF7F2]/80 ${st.blurClass}`
-                      }`}
-                      style={{
-                        willChange: 'transform, opacity',
-                        textShadow: st.isActive
-                          ? '0 0 26px rgba(255, 255, 255, 0.78), 0 0 52px rgba(229, 201, 154, 0.38)'
-                          : 'none',
-                      }}
-                    >
-                      {item.line}
-                    </motion.p>
-                  </div>
-                );
-              })}
+              {[0, 1, 2].map((dotIdx) => (
+                <motion.span
+                  key={dotIdx}
+                  animate={{
+                    opacity: [0.32, 1, 0.32],
+                    scale: [0.85, 1.18, 0.85],
+                  }}
+                  transition={{
+                    duration: 1.35,
+                    delay: dotIdx * 0.22,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                  }}
+                  className="h-4 w-4 rounded-full bg-white shadow-[0_0_14px_rgba(255,255,255,0.65)]"
+                  style={{ willChange: 'transform, opacity' }}
+                />
+              ))}
             </motion.div>
-          </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Active line anchored at y = 380px; 48px line gap; 40ms per-line stagger */}
+        <div
+          ref={lyricsListRef}
+          className="absolute inset-x-0 flex flex-col"
+          style={{
+            top: '380px',
+            gap: '48px',
+          }}
+        >
+          {lyrics.map((item, idx) => {
+            const safeActive = activeIndex >= 0 ? activeIndex : 0;
+            const distance = Math.abs(idx - safeActive);
+            const isActive = idx === activeIndex;
+            const isRight = item.side === 'right';
+
+            const opacity = isActive
+              ? 1
+              : distance === 1
+                ? 0.55
+                : distance === 2
+                  ? 0.3
+                  : 0.15;
+
+            const blurPx = isActive
+              ? 0
+              : distance === 1
+                ? 0.8
+                : distance === 2
+                  ? 1.6
+                  : 2.5;
+            const scaleVal = isActive
+              ? 1.03
+              : distance === 1
+                ? 0.94
+                : distance === 2
+                  ? 0.9
+                  : 0.87;
+            const staggerMs = Math.min(distance, 8) * 40;
+
+            const nextTime =
+              idx < lyrics.length - 1 ? lyrics[idx + 1].time : item.time + 5.5;
+            const span = Math.max(1.2, nextTime - item.time);
+            const lineProgress = isActive
+              ? Math.max(0, Math.min(1, (effectiveTime - item.time) / span))
+              : 0;
+            const words = item.text.split(' ');
+
+            return (
+              <div
+                key={`${item.time}-${idx}`}
+                ref={(el) => {
+                  lineRefs.current[idx] = el;
+                }}
+                onClick={() => seekTo(item.time)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') seekTo(item.time);
+                }}
+                className={`flex w-full cursor-pointer ${
+                  isRight ? 'justify-end text-right' : 'justify-start text-left'
+                }`}
+                style={{
+                  transform: `translate3d(0, ${trackOffsetY}px, 0) scale(${scaleVal})`,
+                  transformOrigin: isRight ? 'right center' : 'left center',
+                  opacity,
+                  filter: blurPx > 0 ? `blur(${blurPx}px)` : 'none',
+                  transitionProperty: 'transform, opacity',
+                  transitionDuration: '600ms, 550ms',
+                  transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  transitionDelay: `${staggerMs}ms`,
+                  willChange: 'transform, opacity',
+                }}
+              >
+                <p
+                  className="m-0 max-w-[820px]"
+                  style={{
+                    fontSize: isActive ? '72px' : '56px',
+                    fontWeight: isActive ? 700 : 600,
+                    lineHeight: isActive ? 1.08 : 1.14,
+                    letterSpacing: '-0.02em',
+                    color: isActive ? '#FFFFFF' : 'rgba(255, 255, 255, 0.9)',
+                  }}
+                >
+                  {isActive
+                    ? words.map((word, wIdx) => {
+                        const wordStart = wIdx / words.length;
+                        const wordEnd = (wIdx + 1) / words.length;
+                        const wordFill = Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            ((lineProgress - wordStart) / (wordEnd - wordStart)) * 100
+                          )
+                        );
+                        const edgeStart = Math.max(0, wordFill - 10);
+                        const edgeEnd = Math.min(100, wordFill + 10);
+                        return (
+                          <span
+                            key={wIdx}
+                            style={{
+                              display: 'inline-block',
+                              marginRight: wIdx < words.length - 1 ? '0.26em' : 0,
+                              backgroundImage:
+                                wordFill >= 100
+                                  ? 'linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 100%)'
+                                  : wordFill <= 0
+                                    ? 'linear-gradient(90deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.38) 100%)'
+                                    : `linear-gradient(90deg, #FFFFFF 0%, #FFFFFF ${edgeStart.toFixed(
+                                        1
+                                      )}%, rgba(255, 255, 255, 0.38) ${edgeEnd.toFixed(
+                                        1
+                                      )}%, rgba(255, 255, 255, 0.38) 100%)`,
+                              WebkitBackgroundClip: 'text',
+                              backgroundClip: 'text',
+                              color: 'transparent',
+                            }}
+                          >
+                            {word}
+                          </span>
+                        );
+                      })
+                    : item.text}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
     </motion.section>

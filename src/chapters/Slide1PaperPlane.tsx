@@ -71,7 +71,7 @@ const CROSSFADE_TO_STILL_SEC = 7.05;
 const OPEN_HOLD_TIMESTAMP_SEC = 7.4;
 
 const SEAMLESS_STAGE_CLASS =
-  'relative w-full max-w-[min(1920px,calc(100dvh*16/9))] aspect-video max-h-[100dvh] overflow-hidden bg-[#0B0709]';
+  'relative h-full w-full overflow-hidden bg-[#0B0709]';
 
 const SEAMLESS_EDGE_VIGNETTE = [
   'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.58) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.58) 96%, #0B0709 100%)',
@@ -756,7 +756,7 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
             onTouchStart={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
             onTouchEnd={(e) => e.stopPropagation()}
-            className={`fixed inset-0 z-40 flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#0B0709] ${
+            className={`fixed inset-0 z-40 flex h-full w-full items-center justify-center overflow-hidden bg-[#0B0709] ${
               beat === 'sealed' ? 'cursor-pointer' : ''
             }`}
             style={{ willChange: 'opacity' }}

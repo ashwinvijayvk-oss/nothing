@@ -8,7 +8,7 @@ interface HoldingHandsTransitionProps {
 }
 
 const SEAMLESS_STAGE_CLASS =
-  'relative w-full max-w-[min(1920px,calc(100dvh*16/9))] aspect-video max-h-[100dvh] overflow-hidden bg-[#0B0709]';
+  'relative h-full w-full overflow-hidden bg-[#0B0709]';
 
 const SEAMLESS_EDGE_VIGNETTE = [
   'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.58) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.58) 96%, #0B0709 100%)',
@@ -51,7 +51,7 @@ export const HoldingHandsTransition: React.FC<HoldingHandsTransitionProps> = ({
         duration: isRevealing ? 0.6 : 0.45,
         ease: [0.22, 1, 0.36, 1],
       }}
-      className="pointer-events-none fixed inset-0 z-[55] flex h-[100dvh] w-screen items-center justify-center overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-[55] flex h-full w-full items-center justify-center overflow-hidden"
       style={{ willChange: 'opacity' }}
     >
       {/* Beat A: Warm champagne-gold mist softening the close of Slide 1 */}

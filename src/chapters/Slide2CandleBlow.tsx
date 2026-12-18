@@ -83,7 +83,7 @@ const BLOW_FILL_DURATION_SEC = 2.2;
 const EARLY_RELEASE_DECAY_PER_SEC = 14;
 
 const SEAMLESS_STAGE_CLASS =
-  'relative w-full max-w-[min(1920px,calc(100dvh*16/9))] aspect-[16/9] max-h-[100dvh] overflow-hidden bg-[#0B0709]';
+  'relative h-full w-full overflow-hidden bg-[#0B0709]';
 
 const SEAMLESS_EDGE_VIGNETTE = [
   'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.58) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.58) 96%, #0B0709 100%)',
@@ -777,8 +777,9 @@ export const Slide2CandleBlow: React.FC<Slide2CandleBlowProps> = ({
                 style={{
                   touchAction: 'manipulation',
                   willChange: 'transform, opacity',
+                  border: '1px solid rgba(229, 201, 154, 0.65)',
                   boxShadow:
-                    '0 0 34px rgba(229, 201, 154, 0.32), 0 14px 38px rgba(0, 0, 0, 0.72)',
+                    '0 0 34px rgba(229, 201, 154, 0.34), 0 14px 38px rgba(0, 0, 0, 0.72)',
                 }}
               >
                 <span

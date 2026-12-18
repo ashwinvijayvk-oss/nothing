@@ -8,10 +8,7 @@ interface MemoriesGateTransitionProps {
   onGateComplete: () => void;
 }
 
-const GATE_HANDOFF_MS = 9200;
-
-const SEAMLESS_STAGE_CLASS =
-  'relative w-full max-w-[min(1920px,calc(100dvh*16/9))] aspect-[16/9] max-h-[100dvh] overflow-hidden bg-[#0B0709]';
+const FALLBACK_TIMEOUT_MS = 3200;
 
 const SEAMLESS_EDGE_VIGNETTE = [
   'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.58) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.58) 96%, #0B0709 100%)',
@@ -20,9 +17,10 @@ const SEAMLESS_EDGE_VIGNETTE = [
 
 /**
  * 1920x1080 Golden Arch Gate video transition after Slide 2 cake cutting.
- * Crossfades in smoothly over Slide 2 with no people and no rose petals,
- * lets the gate open and camera glide forward, then crossfades (0.8s ease-out) into Slide 3.
- * Keeps audioController music playing continuously without interruption.
+ * Crossfades in smoothly (0.6s) over Slide 2 with no people and no rose petals,
+ * lets the gate open and camera pull forward through the archway, then
+ * crossfades smoothly (0.8s ease-out) into Slide 3 on video ended (or ~3.2s fallback).
+ * Keeps audioController music playing continuously without pause or jump.
  */
 export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
   phase,
@@ -43,6 +41,18 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
     onGateComplete();
   }, [onGateComplete]);
 
+  const scheduleSafetyTimeout = useCallback(
+    (ms: number) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => {
+        triggerGateComplete();
+      }, ms);
+    },
+    [triggerGateComplete]
+  );
+
   useEffect(() => {
     const vid = videoRef.current;
     if (vid && !videoError) {
@@ -51,17 +61,16 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
         const playPromise = vid.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch(() => {
-            // Fallback timer still completes cleanly if autoplay is blocked
+            scheduleSafetyTimeout(FALLBACK_TIMEOUT_MS);
           });
         }
       } catch {
-        // Fallback timer handles completion
+        scheduleSafetyTimeout(FALLBACK_TIMEOUT_MS);
       }
     }
 
-    timerRef.current = window.setTimeout(() => {
-      triggerGateComplete();
-    }, GATE_HANDOFF_MS);
+    // Initial fallback if video metadata never loads cleanly
+    scheduleSafetyTimeout(FALLBACK_TIMEOUT_MS);
 
     return () => {
       if (timerRef.current !== null) {
@@ -69,7 +78,15 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
         timerRef.current = null;
       }
     };
-  }, [triggerGateComplete, videoError]);
+  }, [scheduleSafetyTimeout, videoError]);
+
+  const handleLoadedMetadata = () => {
+    const vid = videoRef.current;
+    if (vid && Number.isFinite(vid.duration) && vid.duration > 0) {
+      // Let the full gate clip open and glide forward, handing off on ended (or right before end)
+      scheduleSafetyTimeout(Math.round(vid.duration * 1000) + 250);
+    }
+  };
 
   const isExiting = phase === 'exiting';
 
@@ -79,17 +96,17 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: isExiting ? 0 : 1 }}
       transition={{
-        duration: isExiting ? 0.8 : 5,
+        duration: isExiting ? 0.8 : 0.6,
         ease: isExiting ? 'easeOut' : [0.22, 1, 0.36, 1],
       }}
-      className="pointer-events-none fixed inset-0 z-[65] flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#0B0709]"
+      className="pointer-events-none fixed inset-0 z-[65] flex h-full w-full items-center justify-center overflow-hidden bg-[#0B0709]"
       style={{ willChange: 'opacity' }}
     >
       <motion.div
         initial={{ scale: 1.01 }}
-        animate={{ scale: isExiting ? 1.04 : 1 }}
+        animate={{ scale: isExiting ? 1.03 : 1 }}
         transition={{ duration: 0.8, ease: 'easeOut' }}
-        className={SEAMLESS_STAGE_CLASS}
+        className="relative h-full w-full overflow-hidden bg-[#0B0709]"
         style={{
           WebkitMaskImage:
             'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
@@ -106,6 +123,7 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
             playsInline
             autoPlay
             preload="auto"
+            onLoadedMetadata={handleLoadedMetadata}
             onEnded={triggerGateComplete}
             onError={() => {
               setVideoError(true);

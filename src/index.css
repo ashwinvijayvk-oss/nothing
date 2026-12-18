@@ -2,7 +2,8 @@
 
 @theme {
   --font-display: "Playfair Display", Georgia, Cambria, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-apple: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
   --font-hand: "Caveat", cursive;
 
   --color-obsidian: #0B0709;
@@ -12,6 +13,7 @@
   --color-crimson-night: #0D0609;
 
   --color-champagne: #F3D5A5;
+  --color-champagne-rim: #E5C99A;
   --color-ivory: #FFF7F2;
   --color-rose-crimson: #D94A6A;
   --color-amber-candle: #D48A42;
@@ -28,10 +30,14 @@
     padding: 0;
     font-family: var(--font-sans);
     color: #FFF7F2;
-    background-color: #0B0709;
+    background-color: #000000;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+.font-apple {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
 }
 
 /* Smoked Dark Candlelight Glass Surfaces */
@@ -55,23 +61,6 @@
     0 18px 46px rgba(0, 0, 0, 0.48);
 }
 
-/* Realistic Velvet Rose Petals with Candlelight Highlight Edge */
-.velvet-petal-a {
-  border-radius: 72% 28% 68% 32% / 58% 42% 58% 42%;
-  background: linear-gradient(135deg, #E86B85 0%, #B92B4B 44%, #6E0F24 100%);
-  box-shadow:
-    inset 1px 1px 3px rgba(243, 213, 165, 0.28),
-    0 8px 18px rgba(0, 0, 0, 0.45);
-}
-
-.velvet-petal-b {
-  border-radius: 64% 36% 74% 26% / 52% 48% 62% 38%;
-  background: linear-gradient(145deg, #D94A6A 0%, #9E1C3B 50%, #580A1C 100%);
-  box-shadow:
-    inset 1px 1px 2px rgba(255, 224, 200, 0.22),
-    0 6px 16px rgba(0, 0, 0, 0.42);
-}
-
 /* Warm Candlelight Ambient Breath */
 @keyframes candleBreath {
   0%,
@@ -93,10 +82,87 @@
   animation: candleBreath 4.2s ease-in-out infinite;
 }
 
+/* GPU-composited Apple Music Ambient Gradient Blob Loops (24s-38s) */
+@keyframes blobDriftA {
+  0%,
+  100% {
+    transform: translate3d(-8%, -6%, 0) rotate(0deg) scale(1);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(12%, 10%, 0) rotate(18deg) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes blobDriftB {
+  0%,
+  100% {
+    transform: translate3d(8%, -4%, 0) rotate(0deg) scale(1.04);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(-12%, 12%, 0) rotate(-20deg) scale(0.94);
+    opacity: 0.98;
+  }
+}
+
+@keyframes blobDriftC {
+  0%,
+  100% {
+    transform: translate3d(-6%, 8%, 0) rotate(0deg) scale(0.96);
+    opacity: 0.86;
+  }
+  50% {
+    transform: translate3d(10%, -10%, 0) rotate(22deg) scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes blobDriftD {
+  0%,
+  100% {
+    transform: translate3d(6%, 6%, 0) rotate(0deg) scale(1.04);
+    opacity: 0.8;
+  }
+  50% {
+    transform: translate3d(-10%, -8%, 0) rotate(-16deg) scale(0.95);
+    opacity: 0.96;
+  }
+}
+
+.animate-blob-a {
+  animation: blobDriftA 24s ease-in-out infinite;
+}
+
+.animate-blob-b {
+  animation: blobDriftB 32s ease-in-out infinite;
+}
+
+.animate-blob-c {
+  animation: blobDriftC 28s ease-in-out infinite;
+}
+
+.animate-blob-d {
+  animation: blobDriftD 38s ease-in-out infinite;
+}
+
 /* Apple Music Lyrics Fade Mask */
 .lyrics-fade-mask {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 82%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 15%,
+    black 82%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 15%,
+    black 82%,
+    transparent 100%
+  );
 }
 
 /* Sleek Dark Scrollbar */
@@ -120,4 +186,14 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-candle-glow,
+  .animate-blob-a,
+  .animate-blob-b,
+  .animate-blob-c,
+  .animate-blob-d {
+    animation: none !important;
+  }
 }

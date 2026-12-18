@@ -3,6 +3,7 @@ export interface AudioControllerSnapshot {
   currentTitle: string;
   isPlaying: boolean;
   isMuted: boolean;
+  volume: number;
   currentTime: number;
   duration: number;
   missingNote: string | null;
@@ -11,8 +12,9 @@ export interface AudioControllerSnapshot {
 type AudioListener = (snapshot: AudioControllerSnapshot) => void;
 
 /**
- * Direct, single-instance native HTML5 Audio controller (zero Web Audio gain-node routing).
- * Ensures only one track ever plays at a time and reports clear inline status if an MP3 404s.
+ * Single-instance HTML5 Audio controller with optional Web Audio AnalyserNode
+ * for real-time bass energy sampling. Ensures only one track plays at a time
+ * and degrades gracefully if an MP3 asset is missing.
  */
 class AudioController {
   private audio: HTMLAudioElement;
@@ -20,11 +22,18 @@ class AudioController {
   private progressRaf: number | null = null;
   private playToken = 0;
 
+  private audioCtx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private freqBins: Uint8Array<ArrayBuffer> | null = null;
+  private mediaSourceConnected = false;
+  private smoothedBass = 0;
+
   private state: AudioControllerSnapshot = {
     currentSrc: null,
     currentTitle: '',
     isPlaying: false,
     isMuted: false,
+    volume: 0.85,
     currentTime: 0,
     duration: 0,
     missingNote: null,
@@ -33,7 +42,7 @@ class AudioController {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
-    this.audio.volume = 0.85;
+    this.audio.volume = this.state.volume;
     this.attachEvents();
   }
 
@@ -54,6 +63,9 @@ class AudioController {
     this.audio.addEventListener('play', () => {
       this.state.isPlaying = true;
       this.state.missingNote = null;
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => undefined);
+      }
       this.startRaf();
       this.emit();
     });
@@ -79,6 +91,68 @@ class AudioController {
       this.state.missingNote = `Add ${this.state.currentSrc} to hear ${this.state.currentTitle || 'this track'}`;
       this.emit();
     });
+  }
+
+  private ensureAnalyser(): boolean {
+    if (this.analyser) {
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => undefined);
+      }
+      return true;
+    }
+    if (this.mediaSourceConnected) return false;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return false;
+
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(this.audio);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.82;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      this.audioCtx = ctx;
+      this.analyser = analyser;
+      this.freqBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      this.mediaSourceConnected = true;
+
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => undefined);
+      }
+      return true;
+    } catch {
+      this.mediaSourceConnected = true;
+      return false;
+    }
+  }
+
+  /**
+   * Returns normalized bass energy [0..1] via Web Audio API AnalyserNode.
+   * Safe no-op (returns 0) when audio is paused or unavailable.
+   */
+  getBassLevel(): number {
+    if (!this.isAudioElementPlaying()) {
+      this.smoothedBass *= 0.88;
+      return this.smoothedBass;
+    }
+    if (!this.ensureAnalyser() || !this.analyser || !this.freqBins) {
+      return 0;
+    }
+    this.analyser.getByteFrequencyData(this.freqBins);
+    const binCount = Math.min(10, this.freqBins.length);
+    if (binCount === 0) return 0;
+
+    let sum = 0;
+    for (let i = 0; i < binCount; i += 1) {
+      sum += this.freqBins[i];
+    }
+    const raw = sum / (binCount * 255);
+    this.smoothedBass = this.smoothedBass * 0.72 + raw * 0.28;
+    return this.smoothedBass;
   }
 
   private startRaf() {
@@ -125,13 +199,17 @@ class AudioController {
     return !this.audio.paused && !this.audio.ended && this.audio.readyState >= 2;
   }
 
+  hasLoadedAudio(): boolean {
+    return Number.isFinite(this.audio.duration) && this.audio.duration > 0;
+  }
+
   private emit() {
     const snap = { ...this.state };
     this.listeners.forEach((fn) => fn(snap));
   }
 
   /**
-   * Plays a track immediately inside a user gesture or slide/photo change.
+   * Plays a track immediately inside a user gesture or slide change.
    * Stops and resets any previous track first so two songs never overlap.
    */
   playTrack(src: string, title: string, loop = true): void {
@@ -157,14 +235,15 @@ class AudioController {
     }
 
     try {
+      const effectiveVol = this.state.isMuted ? 0 : this.state.volume;
       if (!isSameTrack || !this.audio.src) {
         this.audio.src = src;
         this.audio.loop = loop;
-        this.audio.volume = this.state.isMuted ? 0 : 0.85;
+        this.audio.volume = effectiveVol;
         this.audio.load();
       } else {
         this.audio.loop = loop;
-        this.audio.volume = this.state.isMuted ? 0 : 0.85;
+        this.audio.volume = effectiveVol;
       }
 
       const playPromise = this.audio.play();
@@ -173,7 +252,6 @@ class AudioController {
           if (token !== this.playToken) return;
           this.state.isPlaying = false;
           this.stopRaf();
-          // Verify whether the file actually exists or is missing
           void this.verifyTrackExists(src, title, token);
           this.emit();
         });
@@ -188,6 +266,7 @@ class AudioController {
 
   private async verifyTrackExists(src: string, title: string, token: number) {
     try {
+      if (src.startsWith('blob:')) return;
       const res = await fetch(src, { method: 'HEAD' });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       const missing = !res.ok || ct.includes('text/html') || ct.includes('application/json');
@@ -203,16 +282,20 @@ class AudioController {
     }
   }
 
+  pause(): void {
+    try {
+      this.audio.pause();
+    } catch {
+      // Ignore pause error
+    }
+  }
+
   togglePlayPause(): void {
     if (!this.state.currentSrc) return;
     if (this.audio.paused) {
       this.playTrack(this.state.currentSrc, this.state.currentTitle, this.audio.loop);
     } else {
-      try {
-        this.audio.pause();
-      } catch {
-        // Ignore pause error
-      }
+      this.pause();
     }
   }
 
@@ -232,9 +315,10 @@ class AudioController {
 
   seek(seconds: number): void {
     if (!Number.isFinite(seconds)) return;
-    const maxDur = Number.isFinite(this.audio.duration) && this.audio.duration > 0
-      ? this.audio.duration
-      : this.state.duration;
+    const maxDur =
+      Number.isFinite(this.audio.duration) && this.audio.duration > 0
+        ? this.audio.duration
+        : this.state.duration;
     const clamped = Math.max(0, Math.min(maxDur || seconds, seconds));
     try {
       this.audio.currentTime = clamped;
@@ -245,9 +329,21 @@ class AudioController {
     }
   }
 
+  setVolume(vol: number): void {
+    const clamped = Math.max(0, Math.min(1, vol));
+    this.state.volume = clamped;
+    this.state.isMuted = clamped === 0;
+    this.audio.volume = clamped;
+    this.emit();
+  }
+
+  getVolume(): number {
+    return this.state.volume;
+  }
+
   toggleMute(): void {
     this.state.isMuted = !this.state.isMuted;
-    this.audio.volume = this.state.isMuted ? 0 : 0.85;
+    this.audio.volume = this.state.isMuted ? 0 : this.state.volume || 0.85;
     this.emit();
   }
 }

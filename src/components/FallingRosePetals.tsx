@@ -172,15 +172,15 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
       {AMBIENT_LEAVES.map((leaf) => {
         const edgeLeft =
           leaf.id % 2 === 0
-            ? 1.5 + (leaf.leftPercent % 11)
-            : 87.5 + (leaf.leftPercent % 11);
+            ? 1.2 + (leaf.leftPercent % 8.5)
+            : 90.2 + (leaf.leftPercent % 8.5);
         const resolvedLeft = edgesOnly ? edgeLeft : leaf.leftPercent;
 
         return (
           <motion.div
             key={`amb-${leaf.id}`}
             initial={{
-              y: '-10vh',
+              y: -120,
               x: 0,
               rotateX: 0,
               rotateY: 0,
@@ -188,7 +188,7 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
               opacity: 0,
             }}
             animate={{
-              y: '112vh',
+              y: 1210,
               x: [0, leaf.swayAmp, -leaf.swayAmp * 0.65, leaf.swayAmp * 0.45, 0],
               rotateX: [0, leaf.rotX, leaf.rotX * 2],
               rotateY: [0, leaf.rotY, leaf.rotY * 1.8],
@@ -227,7 +227,7 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
             <motion.div
               key={`burst-${burst.id}-${leaf.id}`}
               initial={{
-                y: '-10vh',
+                y: -120,
                 x: 0,
                 rotateZ: 0,
                 rotateX: 0,
@@ -235,7 +235,7 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
                 opacity: 0,
               }}
               animate={{
-                y: '112vh',
+                y: 1210,
                 x: [0, leaf.swayAmp, -leaf.swayAmp * 0.6, leaf.swayAmp * 0.35, 0],
                 rotateZ: leaf.rotZ,
                 rotateX: 155,
