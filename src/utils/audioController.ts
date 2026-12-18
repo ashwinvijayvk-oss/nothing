@@ -117,6 +117,14 @@ class AudioController {
     return { ...this.state };
   }
 
+  getCurrentTime(): number {
+    return Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : this.state.currentTime;
+  }
+
+  isAudioElementPlaying(): boolean {
+    return !this.audio.paused && !this.audio.ended && this.audio.readyState >= 2;
+  }
+
   private emit() {
     const snap = { ...this.state };
     this.listeners.forEach((fn) => fn(snap));

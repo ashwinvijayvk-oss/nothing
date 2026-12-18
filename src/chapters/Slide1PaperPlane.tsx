@@ -4,17 +4,11 @@ import { ArrowRight, X } from 'lucide-react';
 import { LOVE_STORY } from '../config/loveStory';
 import { audioController } from '../utils/audioController';
 
-type IntroBeat =
-  | 'ready'
-  | 'flying'
-  | 'caught'
-  | 'sealed'
-  | 'openingVideo'
-  | 'livingLoop'
-  | 'fallbackUnfolded';
+type IntroBeat = 'ready' | 'flying' | 'caught' | 'sealed' | 'opening' | 'open';
 
 interface Slide1PaperPlaneProps {
   onTriggerPetals: (count?: number) => void;
+  onBeginClose?: () => void;
   onContinue: () => void;
 }
 
@@ -59,35 +53,44 @@ const TRAIL_SPARKLE_SPECS = [
   { x: 925, y: 385, delay: 1.2 },
 ];
 
-const LIVING_SPARKLES = [
+const LIVING_DUST_MOTES = [
   { left: '14%', top: '32%', delay: 0 },
   { left: '47%', top: '34%', delay: 0.5 },
   { left: '52%', top: '28%', delay: 1.1 },
   { left: '84%', top: '24%', delay: 0.7 },
   { left: '24%', top: '66%', delay: 1.5 },
   { left: '78%', top: '64%', delay: 1.9 },
+  { left: '36%', top: '22%', delay: 0.9 },
+  { left: '66%', top: '72%', delay: 1.3 },
 ];
 
 const CHAPTER_ROMANS = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
-const TAIL_LOOP_DURATION_SEC = 2.2;
-const CROSSFADE_LEAD_SEC = 0.35;
+const SCENE_SCALE_1080 = 1920 / 1344;
+// Crossfade cleanly over the final 0.35s into the still open-letter image before trailing re-close
+const CROSSFADE_TO_STILL_SEC = 7.05;
+const OPEN_HOLD_TIMESTAMP_SEC = 7.4;
+
+const SEAMLESS_STAGE_CLASS =
+  'relative w-full max-w-[min(1920px,calc(100dvh*16/9))] aspect-video max-h-[100dvh] overflow-hidden bg-[#0B0709]';
+
+const SEAMLESS_EDGE_VIGNETTE = [
+  'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.58) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.58) 96%, #0B0709 100%)',
+  'linear-gradient(to bottom, #0B0709 0%, rgba(11,7,9,0.52) 4%, transparent 13%, transparent 86%, rgba(11,7,9,0.62) 95%, #0B0709 100%)',
+].join(', ');
 
 export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
   onTriggerPetals,
+  onBeginClose,
   onContinue,
 }) => {
   const [beat, setBeat] = useState<IntroBeat>('ready');
   const [bgError, setBgError] = useState(false);
   const [sealedImgError, setSealedImgError] = useState(false);
+  const [stillImgError, setStillImgError] = useState(false);
   const [videoError, setVideoError] = useState(false);
-  const [hasIdleLoopVideo, setHasIdleLoopVideo] = useState(false);
-  const [idleVideoActive, setIdleVideoActive] = useState(false);
-  const [fallbackImgError, setFallbackImgError] = useState(false);
-  const [isPortrait, setIsPortrait] = useState(false);
+  const [isCrossfadingToStill, setIsCrossfadingToStill] = useState(false);
+  const [capturedStillDataUrl, setCapturedStillDataUrl] = useState<string | null>(null);
 
-  // Dual-video active slot ('A' or 'B') for zero-jump tail-looping
-  const [activeSlot, setActiveSlot] = useState<'A' | 'B'>('A');
-  const [showCloseControls, setShowCloseControls] = useState(false);
   const [isClosingLetter, setIsClosingLetter] = useState(false);
 
   const [planeTransform, setPlaneTransform] = useState({
@@ -100,45 +103,22 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
 
   const flightPathRef = useRef<SVGPathElement | null>(null);
   const flightRafRef = useRef<number | null>(null);
-  const loopRafRef = useRef<number | null>(null);
+  const openMonitorRafRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
   const heartCounterRef = useRef(0);
 
-  const videoARef = useRef<HTMLVideoElement | null>(null);
-  const videoBRef = useRef<HTMLVideoElement | null>(null);
-  const idleLoopRef = useRef<HTMLVideoElement | null>(null);
-
-  const activeSlotRef = useRef<'A' | 'B'>('A');
-  activeSlotRef.current = activeSlot;
-  const handoffLockRef = useRef(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const beatRef = useRef<IntroBeat>(beat);
   beatRef.current = beat;
+  const openingLockRef = useRef(false);
+  const crossfadeTriggeredRef = useRef(false);
 
+  // Preload sealed & still open letter images for zero-flash crossfades
   useEffect(() => {
-    const checkAspect = () => {
-      setIsPortrait(window.innerWidth / Math.max(1, window.innerHeight) < 0.92);
-    };
-    checkAspect();
-    window.addEventListener('resize', checkAspect);
-    return () => window.removeEventListener('resize', checkAspect);
-  }, []);
-
-  // Check silently whether optional /videos/letter-idle-loop.mp4 exists
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/videos/letter-idle-loop.mp4', { method: 'HEAD' })
-      .then((res) => {
-        if (cancelled) return;
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        const exists = res.ok && !ct.includes('text/html') && !ct.includes('application/json');
-        setHasIdleLoopVideo(exists);
-      })
-      .catch(() => {
-        if (!cancelled) setHasIdleLoopVideo(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    ['/images/letter-sealed.png', '/images/letter-open-still.png'].forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
   }, []);
 
   const clearAllTimers = useCallback(() => {
@@ -146,165 +126,60 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
       cancelAnimationFrame(flightRafRef.current);
       flightRafRef.current = null;
     }
-    if (loopRafRef.current !== null) {
-      cancelAnimationFrame(loopRafRef.current);
-      loopRafRef.current = null;
+    if (openMonitorRafRef.current !== null) {
+      cancelAnimationFrame(openMonitorRafRef.current);
+      openMonitorRafRef.current = null;
     }
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
   }, []);
 
-  const pauseAndResetAllVideos = useCallback(() => {
-    [videoARef.current, videoBRef.current, idleLoopRef.current].forEach((vid) => {
-      if (!vid) return;
-      try {
-        vid.pause();
-        vid.currentTime = 0;
-      } catch {
-        // Ignore cleanup errors
-      }
-    });
+  const pauseAndResetVideos = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    try {
+      vid.pause();
+      vid.currentTime = 0;
+    } catch {
+      // Ignore cleanup errors
+    }
   }, []);
 
   useEffect(() => {
     return () => {
       clearAllTimers();
-      pauseAndResetAllVideos();
+      pauseAndResetVideos();
     };
-  }, [clearAllTimers, pauseAndResetAllVideos]);
+  }, [clearAllTimers, pauseAndResetVideos]);
 
-  // Pre-park Video B at tailStart once metadata loads so zero-jump loop handoff is instant
-  const parkVideoAtTailStart = useCallback((vid: HTMLVideoElement | null) => {
-    if (!vid || !Number.isFinite(vid.duration) || vid.duration <= 0) return;
-    const tailStart = Math.max(0, vid.duration - TAIL_LOOP_DURATION_SEC);
-    try {
-      if (Math.abs(vid.currentTime - tailStart) > 0.15) {
-        vid.currentTime = tailStart;
-      }
-    } catch {
-      // Ignore seek before ready
-    }
-  }, []);
+  const isLetterStageActive =
+    beat === 'sealed' || beat === 'opening' || beat === 'open';
 
-  const revealControlsAfterOpen = useCallback(() => {
-    const t = window.setTimeout(() => {
-      setShowCloseControls(true);
-    }, 800);
-    timersRef.current.push(t);
-  }, []);
+  const isOpenedLivingState = beat === 'opening' || beat === 'open';
 
-  const performLoopHandoff = useCallback(() => {
-    if (handoffLockRef.current) return;
-    handoffLockRef.current = true;
-
-    const currentSlot = activeSlotRef.current;
-    const currentEl = currentSlot === 'A' ? videoARef.current : videoBRef.current;
-    const nextSlot = currentSlot === 'A' ? 'B' : 'A';
-    const nextEl = nextSlot === 'A' ? videoARef.current : videoBRef.current;
-
-    if (beatRef.current === 'openingVideo') {
-      setBeat('livingLoop');
-      revealControlsAfterOpen();
-    }
-
-    // Primary mode: dedicated /videos/letter-idle-loop.mp4 exists
-    if (hasIdleLoopVideo && idleLoopRef.current) {
-      const idleEl = idleLoopRef.current;
-      idleEl.muted = true;
-      try {
-        const p = idleEl.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      } catch {
-        // Ignore
-      }
-      setIdleVideoActive(true);
-      if (loopRafRef.current !== null) {
-        cancelAnimationFrame(loopRafRef.current);
-        loopRafRef.current = null;
-      }
-      const stopPrevTimer = window.setTimeout(() => {
-        if (currentEl) {
-          try {
-            currentEl.pause();
-          } catch {
-            // Ignore
-          }
-        }
-      }, 380);
-      timersRef.current.push(stopPrevTimer);
-      return;
-    }
-
-    // Fallback mode: dual-video smooth tail crossfade over final 2.2s
-    if (!nextEl || !currentEl) {
-      handoffLockRef.current = false;
-      return;
-    }
-
-    const dur = Number.isFinite(nextEl.duration) && nextEl.duration > 0
-      ? nextEl.duration
-      : currentEl.duration || 8;
-    const tailStart = Math.max(0, dur - TAIL_LOOP_DURATION_SEC);
-
-    try {
-      nextEl.muted = true;
-      if (Math.abs(nextEl.currentTime - tailStart) > 0.25) {
-        nextEl.currentTime = tailStart;
-      }
-      const p = nextEl.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch {
-      // Ignore
-    }
-
-    setActiveSlot(nextSlot);
-
-    const parkTimer = window.setTimeout(() => {
-      try {
-        currentEl.pause();
-        currentEl.currentTime = tailStart;
-      } catch {
-        // Ignore
-      }
-      handoffLockRef.current = false;
-    }, 360);
-    timersRef.current.push(parkTimer);
-  }, [hasIdleLoopVideo, revealControlsAfterOpen]);
-
-  // Continuous RAF monitor driving seamless 0.35s-lead crossfades while video letter is open
+  // Pause global keyboard slide navigation while the letter overlay is active
   useEffect(() => {
-    if (beat !== 'openingVideo' && beat !== 'livingLoop') {
-      if (loopRafRef.current !== null) {
-        cancelAnimationFrame(loopRafRef.current);
-        loopRafRef.current = null;
-      }
-      return;
-    }
-    if (idleVideoActive) return;
+    if (!isLetterStageActive || isClosingLetter) return;
 
-    const monitorLoop = () => {
-      const activeEl = activeSlotRef.current === 'A' ? videoARef.current : videoBRef.current;
+    const blockSlideKeys = (e: KeyboardEvent) => {
       if (
-        activeEl &&
-        !handoffLockRef.current &&
-        Number.isFinite(activeEl.duration) &&
-        activeEl.duration > 0
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'Escape' ||
+        e.key === ' ' ||
+        e.key === 'Spacebar' ||
+        e.code === 'Space'
       ) {
-        if (activeEl.currentTime >= activeEl.duration - CROSSFADE_LEAD_SEC) {
-          performLoopHandoff();
-        }
+        e.preventDefault();
+        e.stopPropagation();
       }
-      loopRafRef.current = requestAnimationFrame(monitorLoop);
     };
 
-    loopRafRef.current = requestAnimationFrame(monitorLoop);
+    window.addEventListener('keydown', blockSlideKeys, { capture: true });
     return () => {
-      if (loopRafRef.current !== null) {
-        cancelAnimationFrame(loopRafRef.current);
-        loopRafRef.current = null;
-      }
+      window.removeEventListener('keydown', blockSlideKeys, { capture: true });
     };
-  }, [beat, idleVideoActive, performLoopHandoff]);
+  }, [isLetterStageActive, isClosingLetter]);
 
   const spawnPlaneHeart = useCallback((x: number, y: number) => {
     const idx = heartCounterRef.current++;
@@ -394,9 +269,89 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
     flightRafRef.current = requestAnimationFrame(animateFlight);
   };
 
-  // Beat 3 -> Beat 4: Tap sealed envelope to enter full-screen opening video + living pet loop
+  // Capture current open frame to an offscreen canvas as a backup if static still image errors
+  const captureCanvasBackup = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid || vid.videoWidth <= 0 || vid.videoHeight <= 0) return;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1920;
+      canvas.height = 1080;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(vid, 0, 0, 1920, 1080);
+      setCapturedStillDataUrl(canvas.toDataURL('image/png'));
+    } catch {
+      // Ignore canvas capture errors
+    }
+  }, []);
+
+  // Beat 3 -> Beat 4: Crossfade to still open-letter image, pause & hide video forever
+  const finishOpenTransition = useCallback(() => {
+    if (beatRef.current !== 'opening') return;
+
+    if (openMonitorRafRef.current !== null) {
+      cancelAnimationFrame(openMonitorRafRef.current);
+      openMonitorRafRef.current = null;
+    }
+
+    if (!crossfadeTriggeredRef.current) {
+      crossfadeTriggeredRef.current = true;
+      captureCanvasBackup();
+      setIsCrossfadingToStill(true);
+    }
+
+    const vid = videoRef.current;
+    if (vid) {
+      try {
+        vid.pause();
+      } catch {
+        // Ignore pause error
+      }
+    }
+
+    setBeat('open');
+  }, [captureCanvasBackup]);
+
+  // Monitor video playback for smooth 0.35s crossfade into the still image at 7.05s -> 7.4s
+  useEffect(() => {
+    if (beat !== 'opening' || videoError) {
+      if (openMonitorRafRef.current !== null) {
+        cancelAnimationFrame(openMonitorRafRef.current);
+        openMonitorRafRef.current = null;
+      }
+      return;
+    }
+
+    const checkFrame = () => {
+      const vid = videoRef.current;
+      if (vid) {
+        if (!crossfadeTriggeredRef.current && vid.currentTime >= CROSSFADE_TO_STILL_SEC) {
+          crossfadeTriggeredRef.current = true;
+          captureCanvasBackup();
+          setIsCrossfadingToStill(true);
+        }
+        if (vid.currentTime >= OPEN_HOLD_TIMESTAMP_SEC) {
+          finishOpenTransition();
+          return;
+        }
+      }
+      openMonitorRafRef.current = requestAnimationFrame(checkFrame);
+    };
+
+    openMonitorRafRef.current = requestAnimationFrame(checkFrame);
+    return () => {
+      if (openMonitorRafRef.current !== null) {
+        cancelAnimationFrame(openMonitorRafRef.current);
+        openMonitorRafRef.current = null;
+      }
+    };
+  }, [beat, videoError, captureCanvasBackup, finishOpenTransition]);
+
   const handleTapSealedEnvelope = () => {
-    if (beat !== 'sealed') return;
+    if (beatRef.current !== 'sealed' || openingLockRef.current) return;
+    openingLockRef.current = true;
+    crossfadeTriggeredRef.current = false;
 
     const snap = audioController.getSnapshot();
     if (!snap.isPlaying) {
@@ -407,140 +362,153 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
       );
     }
 
-    if (videoError || !videoARef.current) {
-      setBeat('fallbackUnfolded');
-      revealControlsAfterOpen();
+    setIsClosingLetter(false);
+    setIsCrossfadingToStill(false);
+
+    if (videoError || !videoRef.current) {
+      setIsCrossfadingToStill(true);
+      setBeat('open');
       return;
     }
 
-    handoffLockRef.current = false;
-    setActiveSlot('A');
-    setIdleVideoActive(false);
-    setShowCloseControls(false);
-    setIsClosingLetter(false);
-    setBeat('openingVideo');
+    setBeat('opening');
 
-    const vidA = videoARef.current;
-    const vidB = videoBRef.current;
+    const vid = videoRef.current;
 
     try {
-      vidA.muted = true;
-      vidA.currentTime = 0;
-      parkVideoAtTailStart(vidB);
+      vid.muted = true;
+      vid.currentTime = 0;
 
-      const p = vidA.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
+      const playPromise = vid.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
           setVideoError(true);
-          setBeat('fallbackUnfolded');
-          revealControlsAfterOpen();
+          setIsCrossfadingToStill(true);
+          setBeat('open');
         });
       }
     } catch {
       setVideoError(true);
-      setBeat('fallbackUnfolded');
-      revealControlsAfterOpen();
+      setIsCrossfadingToStill(true);
+      setBeat('open');
+    }
+  };
+
+  // Switch cleanly to still open-letter image if native ended fires
+  const handleVideoEnded = () => {
+    finishOpenTransition();
+  };
+
+  const handleVideoTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const t = e.currentTarget.currentTime;
+    if (beatRef.current !== 'opening') return;
+
+    if (!crossfadeTriggeredRef.current && t >= CROSSFADE_TO_STILL_SEC) {
+      crossfadeTriggeredRef.current = true;
+      captureCanvasBackup();
+      setIsCrossfadingToStill(true);
+    }
+    if (t >= OPEN_HOLD_TIMESTAMP_SEC) {
+      finishOpenTransition();
     }
   };
 
   const handleVideoError = () => {
     setVideoError(true);
-    if (beat === 'openingVideo' || beat === 'livingLoop') {
-      setBeat('fallbackUnfolded');
-      revealControlsAfterOpen();
+    if (beatRef.current === 'opening') {
+      setIsCrossfadingToStill(true);
+      setBeat('open');
     }
   };
 
-  // Graceful 550ms close transition with petal sweep & full cleanup
+  // Explicit Close only: 450ms fade out with petal sweep, cleanup & advance
   const handleCloseLetter = () => {
     if (isClosingLetter) return;
     setIsClosingLetter(true);
     onTriggerPetals(24);
+    onBeginClose?.();
 
     const closeTimer = window.setTimeout(() => {
       clearAllTimers();
-      pauseAndResetAllVideos();
+      pauseAndResetVideos();
+      openingLockRef.current = false;
+      crossfadeTriggeredRef.current = false;
       onContinue();
-    }, 550);
+    }, 450);
     timersRef.current.push(closeTimer);
   };
-
-  const isLetterStageActive =
-    beat === 'sealed' ||
-    beat === 'openingVideo' ||
-    beat === 'livingLoop' ||
-    beat === 'fallbackUnfolded';
-
-  const isOpenedLivingState =
-    beat === 'openingVideo' || beat === 'livingLoop' || beat === 'fallbackUnfolded';
 
   const isBgDimmed = beat === 'caught' || isLetterStageActive;
 
   return (
     <section className="relative flex h-full w-full flex-col items-center justify-between overflow-hidden bg-[#0B0709] select-none">
       {/* ================================================================ */}
-      {/* BEATS 1 & 2: BACKGROUND SCENE & PAPER PLANE FLIGHT               */}
+      {/* BEATS 1 & 2: 1920x1080 WIDESCREEN SCENE & PAPER PLANE FLIGHT     */}
       {/* ================================================================ */}
       <div
-        className="pointer-events-none absolute inset-0 flex items-center justify-center transition-[filter] duration-500 ease-out"
+        className="pointer-events-none fixed inset-0 flex items-center justify-center bg-[#0B0709] transition-[filter] duration-500 ease-out"
         style={{
           filter: isBgDimmed ? 'brightness(0.4) blur(4px)' : 'brightness(1) blur(0px)',
-          WebkitMaskImage: isPortrait
-            ? 'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)'
-            : undefined,
-          maskImage: isPortrait
-            ? 'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)'
-            : undefined,
         }}
       >
-        <svg
-          viewBox="0 0 1344 756"
-          preserveAspectRatio={isPortrait ? 'xMidYMid meet' : 'xMidYMid slice'}
-          className="h-full w-full"
-          role="img"
-          aria-label="Romantic dark candlelight anime scene of Ashwin sending a glowing paper plane to Angel Nandhu"
+        <div
+          className={SEAMLESS_STAGE_CLASS}
+          style={{
+            WebkitMaskImage:
+              'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
+            maskImage:
+              'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
+          }}
         >
-          <defs>
-            <radialGradient id="amberCornerFlicker" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#F5B864" stopOpacity="0.46" />
-              <stop offset="50%" stopColor="#D48A42" stopOpacity="0.2" />
-              <stop offset="100%" stopColor="#0B0709" stopOpacity="0" />
-            </radialGradient>
+          <svg
+            viewBox="0 0 1920 1080"
+            preserveAspectRatio="xMidYMid meet"
+            className="h-full w-full"
+            role="img"
+            aria-label="Romantic dark candlelight anime scene of Ashwin sending a glowing paper plane to Angel Nandhu"
+          >
+            <defs>
+              <radialGradient id="amberCornerFlicker" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#F5B864" stopOpacity="0.46" />
+                <stop offset="50%" stopColor="#D48A42" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="#0B0709" stopOpacity="0" />
+              </radialGradient>
 
-            <radialGradient id="angelHaloAura" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#FFF7F2" stopOpacity="0.28" />
-              <stop offset="50%" stopColor="#F3D5A5" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#0B0709" stopOpacity="0" />
-            </radialGradient>
+              <radialGradient id="angelHaloAura" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#FFF7F2" stopOpacity="0.28" />
+                <stop offset="50%" stopColor="#F3D5A5" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#0B0709" stopOpacity="0" />
+              </radialGradient>
 
-            <linearGradient id="stardustTrailGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#F3D5A5" stopOpacity="0.32" />
-              <stop offset="55%" stopColor="#F7DC94" stopOpacity="0.92" />
-              <stop offset="100%" stopColor="#FFF7F2" stopOpacity="0.98" />
-            </linearGradient>
+              <linearGradient id="stardustTrailGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#F3D5A5" stopOpacity="0.32" />
+                <stop offset="55%" stopColor="#F7DC94" stopOpacity="0.92" />
+                <stop offset="100%" stopColor="#FFF7F2" stopOpacity="0.98" />
+              </linearGradient>
 
-            <filter id="stardustGlow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
+              <filter id="stardustGlow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
 
-          <rect x="0" y="0" width="1344" height="756" fill="#0B0709" />
+            <rect x="0" y="0" width="1920" height="1080" fill="#0B0709" />
 
-          {!bgError && (
-            <image
-              href="/images/slide1-bg.png"
-              x="0"
-              y="0"
-              width="1344"
-              height="756"
-              preserveAspectRatio="none"
-              onError={() => setBgError(true)}
-            />
-          )}
+            <g transform={`scale(${SCENE_SCALE_1080})`}>
+              {!bgError && (
+                <image
+                  href="/images/slide1-bg.png"
+                  x="0"
+                  y="0"
+                  width="1344"
+                  height="756"
+                  preserveAspectRatio="none"
+                  onError={() => setBgError(true)}
+                />
+              )}
 
           <motion.circle
             cx="148"
@@ -712,11 +680,20 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
                     strokeWidth="0.9"
                     strokeLinejoin="round"
                   />
-                </g>
-              </motion.g>
+                  </g>
+                </motion.g>
+              </g>
+            )}
             </g>
-          )}
-        </svg>
+          </svg>
+
+          {/* Smooth 4-edge blend so the 1920x1080 background merges organically into #0B0709 */}
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{ background: SEAMLESS_EDGE_VIGNETTE }}
+            aria-hidden="true"
+          />
+        </div>
       </div>
 
       {/* Soft top/bottom obsidian edge feathering for Beats 1–2 */}
@@ -765,131 +742,144 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
       </AnimatePresence>
 
       {/* ================================================================ */}
-      {/* BEAT 3 & BEAT 4: TRUE FULL-SCREEN SEALED ENVELOPE -> LIVING LOOP */}
+      {/* BEAT 3 & BEAT 4: 1920x1080 SEAMLESS STAGE -> STILL OPEN LETTER   */}
       {/* ================================================================ */}
       <AnimatePresence>
         {isLetterStageActive && (
           <motion.div
             key="fullscreen-living-letter"
             initial={{ opacity: 0 }}
-            animate={
-              isClosingLetter
-                ? { opacity: 0, scale: 1.03 }
-                : { opacity: 1, scale: 1 }
-            }
-            exit={{ opacity: 0, scale: 1.03 }}
-            transition={{ duration: isClosingLetter ? 0.55 : 0.6, ease: [0.22, 1, 0.36, 1] }}
+            animate={{ opacity: isClosingLetter ? 0 : 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: isClosingLetter ? 0.45 : 0.55, ease: 'easeInOut' }}
             onClick={beat === 'sealed' ? handleTapSealedEnvelope : undefined}
-            className={`fixed inset-0 z-40 h-[100dvh] w-screen overflow-hidden bg-[#0B0709] ${
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            className={`fixed inset-0 z-40 flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#0B0709] ${
               beat === 'sealed' ? 'cursor-pointer' : ''
             }`}
-            style={{ willChange: 'transform, opacity' }}
+            style={{ willChange: 'opacity' }}
           >
-            {/* Full-bleed blurred candlelit backdrop on portrait phones so object-contain foreground stays lush edge-to-edge */}
-            <img
-              src={beat === 'sealed' ? '/images/letter-sealed.png' : '/images/letter-unfolded.png'}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover blur-2xl scale-110 brightness-50 md:hidden"
-            />
-
-            {/* Preloaded Dual Video Layer A & B for zero-flash start + seamless 2.2s tail-loop */}
-            {!videoError && (
-              <>
+            {/* 1920x1080 widescreen stage melted invisibly into #0B0709 on all 4 edges */}
+            <div
+              className={SEAMLESS_STAGE_CLASS}
+              style={{
+                WebkitMaskImage:
+                  'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
+                maskImage:
+                  'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
+              }}
+            >
+              {/* Preloaded Opening Video (plays ONCE on tap, pauses & hides on transition end) */}
+              {!videoError && (
                 <video
-                  ref={videoARef}
+                  ref={videoRef}
                   src="/videos/letter-open-transition.mp4"
                   preload="auto"
                   muted
                   playsInline
                   loop={false}
-                  onEnded={() => {
-                    if (activeSlotRef.current === 'A') performLoopHandoff();
-                  }}
+                  onTimeUpdate={handleVideoTimeUpdate}
+                  onEnded={handleVideoEnded}
                   onError={handleVideoError}
-                  className={`pointer-events-none absolute inset-0 h-full w-full object-contain md:object-cover md:object-center transition-opacity duration-300 ease-out ${
-                    isOpenedLivingState && !idleVideoActive && activeSlot === 'A'
-                      ? 'opacity-100 z-[2]'
-                      : 'opacity-0 z-[1]'
+                  className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-[350ms] ${
+                    beat === 'opening' ? 'opacity-100 z-[2]' : 'opacity-0 z-[1]'
                   }`}
                 />
+              )}
 
-                <video
-                  ref={videoBRef}
-                  src="/videos/letter-open-transition.mp4"
-                  preload="auto"
-                  muted
-                  playsInline
-                  loop={false}
-                  onLoadedMetadata={(e) => parkVideoAtTailStart(e.currentTarget)}
-                  onEnded={() => {
-                    if (activeSlotRef.current === 'B') performLoopHandoff();
-                  }}
-                  onError={handleVideoError}
-                  className={`pointer-events-none absolute inset-0 h-full w-full object-contain md:object-cover md:object-center transition-opacity duration-300 ease-out ${
-                    isOpenedLivingState && !idleVideoActive && activeSlot === 'B'
-                      ? 'opacity-100 z-[2]'
-                      : 'opacity-0 z-[1]'
+              {/* Crisp Still Open-Letter Image (crossfades in over final 0.35s, stays still until Close) */}
+              {isOpenedLivingState && !stillImgError && (
+                <img
+                  src="/images/letter-open-still.png"
+                  alt="For My Angel, Nandhu — Happy 19th Birthday"
+                  draggable={false}
+                  onError={() => setStillImgError(true)}
+                  className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none transition-opacity duration-[350ms] ease-out z-[3] ${
+                    beat === 'open' || isCrossfadingToStill ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
-              </>
-            )}
+              )}
 
-            {/* Primary optional seamless idle loop video (/videos/letter-idle-loop.mp4) */}
-            {hasIdleLoopVideo && (
-              <video
-                ref={idleLoopRef}
-                src="/videos/letter-idle-loop.mp4"
-                preload="auto"
-                muted
-                playsInline
-                loop
-                onError={() => setHasIdleLoopVideo(false)}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-contain md:object-cover md:object-center transition-opacity duration-350 ease-out ${
-                  idleVideoActive ? 'opacity-100 z-[3]' : 'opacity-0 z-[1]'
-                }`}
-              />
-            )}
+              {/* Canvas-captured still frame backup if static image file fails */}
+              {isOpenedLivingState && stillImgError && capturedStillDataUrl && (
+                <img
+                  src={capturedStillDataUrl}
+                  alt="For My Angel, Nandhu — Happy 19th Birthday"
+                  draggable={false}
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none z-[3]"
+                />
+              )}
 
-            {/* Beat 3: Full-screen Sealed Envelope Image aligned pixel-for-pixel over preloaded video */}
-            {!sealedImgError && (
-              <img
-                src="/images/letter-sealed.png"
-                alt="For My Angel, Nandhu — Tap to open Ashwin's letter"
-                draggable={false}
-                onError={() => setSealedImgError(true)}
-                className={`absolute inset-0 h-full w-full object-contain md:object-cover md:object-center select-none transition-opacity duration-200 z-[4] ${
-                  beat === 'sealed'
-                    ? 'opacity-100 pointer-events-auto'
-                    : 'opacity-0 pointer-events-none'
-                }`}
-              />
-            )}
+              {/* Clean dark-candlelight cream stationery fallback ONLY if both still image and video fail */}
+              {isOpenedLivingState && stillImgError && !capturedStillDataUrl && (
+                <div className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center p-5 sm:p-10 bg-[radial-gradient(circle_at_50%_42%,rgba(212,138,66,0.22)_0%,rgba(42,20,16,0.6)_42%,#0B0709_85%)]">
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                    className="relative w-full max-w-2xl rounded-2xl border border-[#D48A42]/35 px-7 py-10 sm:px-12 sm:py-14 text-center shadow-[0_28px_80px_rgba(0,0,0,0.85)]"
+                    style={{
+                      background:
+                        'linear-gradient(155deg, #FBF3E4 0%, #F4E3C9 55%, #EAD3B2 100%)',
+                    }}
+                  >
+                    <div className="pointer-events-none absolute inset-3 rounded-xl border border-[#9E7B4F]/35" />
+                    <p className="font-hand text-xl sm:text-2xl text-[#6A452C] mb-2">
+                      For My Angel, {LOVE_STORY.nickname} ♡
+                    </p>
+                    <h2 className="font-display italic text-3xl sm:text-5xl font-semibold text-[#56331C] mb-4">
+                      Happy 19th Birthday
+                    </h2>
+                    <p className="font-hand text-xl sm:text-2xl text-[#6E4930]">
+                      A little universe made just for you... 💋
+                    </p>
+                  </motion.div>
+                </div>
+              )}
 
-            {/* Fallback unfolded image ONLY if video fails to load */}
-            {beat === 'fallbackUnfolded' && !fallbackImgError && (
-              <img
-                src="/images/letter-unfolded.png"
-                alt="For My Angel, Nandhu — Happy 19th Birthday"
-                draggable={false}
-                onError={() => setFallbackImgError(true)}
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain md:object-cover md:object-center select-none z-[4]"
-              />
-            )}
+              {/* Beat 3: Sealed Envelope — watermark-free 1920x1080, pointer-events-none & opacity-0 on tap */}
+              {!sealedImgError && (
+                <img
+                  src="/images/letter-sealed.png"
+                  alt="For My Angel, Nandhu — Tap to open Ashwin's letter"
+                  draggable={false}
+                  onError={() => setSealedImgError(true)}
+                  className={`absolute inset-0 h-full w-full object-cover object-center select-none transition-opacity duration-200 z-[4] ${
+                    beat === 'sealed'
+                      ? 'opacity-100 pointer-events-auto'
+                      : 'opacity-0 pointer-events-none'
+                  }`}
+                />
+              )}
 
-            {/* Breathing golden glow pulsing gently behind the crimson wax heart seal in Beat 3 */}
-            {beat === 'sealed' && (
-              <motion.div
-                animate={{ opacity: [0.35, 0.85, 0.35], scale: [0.9, 1.15, 0.9] }}
-                transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-                className="pointer-events-none fixed left-1/2 top-[53%] -translate-x-1/2 -translate-y-1/2 z-[5] h-28 w-28 sm:h-36 sm:w-36 rounded-full blur-2xl"
+              {/* Seamless 4-edge #0B0709 vignette + bottom-right corner mask during video playback */}
+              <div
+                className="pointer-events-none absolute inset-0 z-[5]"
                 style={{
                   background:
-                    'radial-gradient(circle, rgba(243, 213, 165, 0.65) 0%, rgba(232, 74, 111, 0.28) 55%, transparent 78%)',
-                  willChange: 'transform, opacity',
+                    beat === 'opening'
+                      ? `radial-gradient(ellipse 13% 17% at 93% 88%, #0B0709 0%, rgba(11,7,9,0.95) 50%, rgba(11,7,9,0.5) 78%, transparent 100%), ${SEAMLESS_EDGE_VIGNETTE}`
+                      : SEAMLESS_EDGE_VIGNETTE,
                 }}
+                aria-hidden="true"
               />
-            )}
+
+              {/* Breathing golden glow pulsing gently behind the crimson wax heart seal in Beat 3 */}
+              {beat === 'sealed' && (
+                <motion.div
+                  animate={{ opacity: [0.35, 0.85, 0.35], scale: [0.9, 1.15, 0.9] }}
+                  transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                  className="pointer-events-none absolute left-1/2 top-[53%] -translate-x-1/2 -translate-y-1/2 z-[6] w-[11%] aspect-square rounded-full blur-2xl"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(243, 213, 165, 0.65) 0%, rgba(232, 74, 111, 0.28) 55%, transparent 78%)',
+                    willChange: 'transform, opacity',
+                  }}
+                />
+              )}
+            </div>
 
             {/* Tap prompt under sealed envelope in Beat 3 */}
             {beat === 'sealed' && (
@@ -904,57 +894,62 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
               </div>
             )}
 
-            {/* Beat 4 Ambient Magic: Subtle candle warmth edge pulse + tiny floating champagne sparkles */}
+            {/* Beat 4 Living Ambience (until closed): warm-amber edge halos + drifting golden dust motes */}
             {isOpenedLivingState && (
-              <>
+              <div className="pointer-events-none fixed inset-0 z-50">
                 <motion.div
-                  animate={{ opacity: [0.22, 0.48, 0.25, 0.44, 0.22] }}
-                  transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
-                  className="pointer-events-none absolute inset-0 z-[5]"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0.24, 0.52, 0.28, 0.48, 0.24] }}
+                  transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="absolute inset-0"
                   style={{
                     background:
-                      'radial-gradient(circle at 12% 45%, rgba(212, 138, 66, 0.26) 0%, transparent 32%), radial-gradient(circle at 88% 28%, rgba(212, 138, 66, 0.26) 0%, transparent 32%)',
+                      'radial-gradient(circle at 8% 48%, rgba(212, 138, 66, 0.28) 0%, transparent 34%), radial-gradient(circle at 92% 36%, rgba(212, 138, 66, 0.28) 0%, transparent 34%)',
                     willChange: 'opacity',
                   }}
                 />
 
-                {LIVING_SPARKLES.map((sp, i) => (
+                {LIVING_DUST_MOTES.map((mote, i) => (
                   <motion.div
                     key={i}
                     animate={{
-                      y: [8, -28],
-                      opacity: [0, 0.9, 0],
+                      y: [10, -32],
+                      x: [0, i % 2 === 0 ? 8 : -8, 0],
+                      opacity: [0, 0.85, 0],
                       scale: [0.6, 1.15, 0.75],
                     }}
                     transition={{
-                      duration: 2.8,
-                      delay: sp.delay,
+                      duration: 3.2,
+                      delay: mote.delay,
                       repeat: Infinity,
                       ease: 'easeOut',
                     }}
                     style={{
                       position: 'absolute',
-                      left: sp.left,
-                      top: sp.top,
+                      left: mote.left,
+                      top: mote.top,
                       willChange: 'transform, opacity',
                     }}
-                    className="pointer-events-none z-[6]"
                   >
-                    <div className="h-2 w-2 rounded-full bg-[#F3D5A5] shadow-[0_0_12px_#F3D5A5]" />
+                    <div className="h-1.5 w-1.5 rounded-full bg-[#F3D5A5] shadow-[0_0_10px_#F3D5A5]" />
                   </motion.div>
                 ))}
-              </>
+              </div>
             )}
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* ================================================================ */}
-      {/* BEAT 4 UNOBTRUSIVE CONTROLS (z-[60], appear 0.8s after open)     */}
+      {/* EXPLICIT CLOSE CONTROLS ONLY (z-[60], appear after 'open')       */}
       {/* ================================================================ */}
       <AnimatePresence>
-        {isOpenedLivingState && showCloseControls && !isClosingLetter && (
-          <>
+        {beat === 'open' && !isClosingLetter && (
+          <div
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+          >
             {/* Top-Right Minimal Circular Smoked-Glass Close Button */}
             <motion.button
               type="button"
@@ -998,11 +993,11 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
                     '0 0 30px rgba(243, 213, 165, 0.25), 0 14px 36px rgba(0, 0, 0, 0.7)',
                 }}
               >
-                <span>Close Letter &amp; Enter Your Universe</span>
+                <span>Close Letter &amp; Continue</span>
                 <ArrowRight size={15} className="text-[#F3D5A5]" />
               </button>
             </motion.div>
-          </>
+          </div>
         )}
       </AnimatePresence>
 

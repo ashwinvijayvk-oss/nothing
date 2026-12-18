@@ -96,6 +96,7 @@ export interface LoveStoryConfig {
     };
   };
   polaroids: PolaroidMemory[];
+  azhagiyeLyrics: SyncedLyricLine[];
   ourMemories: OurMemoryCard[];
 }
 
@@ -165,14 +166,15 @@ export const LOVE_STORY: LoveStoryConfig = {
   slide2: {
     eyebrow: 'Chapter II · Candlelight Wish',
     heading: 'Happy 19th Birthday, My Angel ♡',
-    subtitleBefore: 'Close your eyes for a moment—make a quiet wish before the flame fades.',
-    subtitleAfter: 'May every little wish your heart makes at 19 find its way right to you.',
-    holdButtonLabel: 'Hold to Blow Out the Candle ✨',
-    nextButtonLabel: 'Open Photo & Song Showcase',
+    subtitleBefore: 'Close your eyes for a moment—make a quiet wish before the flames fade.',
+    subtitleAfter:
+      'Time to cut our 19th birthday cake together — every sweet wish at 19 begins right here ♡',
+    holdButtonLabel: 'Hold to Blow the Candles 🕯️',
+    nextButtonLabel: 'Into Memories ✨',
   },
   slide3: {
     eyebrow: 'Chapter III · Soundtrack & Memories',
-    heading: 'Our Memories in Music',
+    heading: 'Azhagiye',
   },
   slide4: {
     eyebrow: 'Chapter IV · Our Memories',
@@ -403,6 +405,38 @@ export const LOVE_STORY: LoveStoryConfig = {
         },
       ],
     },
+  ],
+  azhagiyeLyrics: [
+    { time: 0, line: '♪  Azhagiye  ♪' },
+    { time: 15.5, line: 'Waiting for a punnagai, siri di' },
+    { time: 18.8, line: 'Kaanavillai heartbeat, thirudi' },
+    { time: 22.2, line: 'Adadaa! Naan kavignan' },
+    { time: 24.5, line: 'Unnai paarthu kettu pona kavignan' },
+    { time: 28.0, line: 'Honest-aa naan paesavaa?' },
+    { time: 30.3, line: 'Illai idhu podhumaa?' },
+    { time: 33.0, line: 'Oh my darling, naanga coming' },
+    { time: 36.2, line: 'Pudhu pudhu kanakkellaam pending' },
+    { time: 39.6, line: 'Chorus-aa naan kaekkavaa?' },
+    { time: 42.3, line: 'Yes-aa? Yes-aa? No-aa? Yes-aa?' },
+    { time: 45.3, line: 'Azhagiye... Marry me, marry me' },
+    { time: 49.2, line: 'Azhagiye... Flirt with me, get high with me' },
+    { time: 53.6, line: "Azhagiye... Kovam vandhaa, koocham vandhaa, don't worry" },
+    { time: 58.5, line: 'Azhagiye... Hey, azhagiye... hey!' },
+    { time: 65.5, line: 'Azhagiye... Marry me, marry me' },
+    { time: 69.8, line: 'Azhagiye... Flirt with me, get high with me' },
+    { time: 74.8, line: 'Azhagiye... Kaadhal vandhaa, matter vandhaa, call-adi' },
+    { time: 80.5, line: 'Azhagiye... Hey, azhagiye... hey!' },
+    { time: 91.5, line: 'Yaarum kaekkaa edhuvondrai' },
+    { time: 95.2, line: 'Naan kaettaen unnai?' },
+    { time: 97.4, line: 'Adhai thandhaal nandri' },
+    { time: 99.5, line: 'Pidivaadham indri nee thandhaal nandri' },
+    { time: 103.7, line: 'Thuli thulirae...!' },
+    { time: 105.7, line: 'Thuli kaalam kaettaen' },
+    { time: 107.7, line: 'Thuli kaadhal kaettaen' },
+    { time: 109.7, line: 'Thuli kaamam kaettaen' },
+    { time: 112.2, line: 'Maru uyirae...!' },
+    { time: 115.2, line: 'Marukkaadhe nee, marakkaadhe nee' },
+    { time: 120.0, line: 'Endhan azhagiye nee... ♡' },
   ],
   ourMemories: [
     {

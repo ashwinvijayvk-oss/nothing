@@ -111,6 +111,8 @@ const LoveLeafShape: React.FC<{ size: number; gradId: string }> = ({ size, gradI
 interface FallingRosePetalsProps {
   showerTriggerId?: number;
   showerCount?: number;
+  visible?: boolean;
+  edgesOnly?: boolean;
 }
 
 /**
@@ -120,12 +122,14 @@ interface FallingRosePetalsProps {
 export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
   showerTriggerId = 0,
   showerCount = 22,
+  visible = true,
+  edgesOnly = false,
 }) => {
   const gradId = useId().replace(/:/g, '');
   const [bursts, setBursts] = useState<ShowerBurst[]>([]);
 
   useEffect(() => {
-    if (showerTriggerId <= 0) return;
+    if (!visible || showerTriggerId <= 0) return;
 
     const newBurst: ShowerBurst = {
       id: showerTriggerId,
@@ -138,12 +142,19 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
     }, 1750);
 
     return () => window.clearTimeout(timer);
-  }, [showerTriggerId, showerCount]);
+  }, [showerTriggerId, showerCount, visible]);
+
+  if (!visible) {
+    return null;
+  }
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.65, ease: 'easeOut' }}
       className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
-      style={{ perspective: '800px' }}
+      style={{ perspective: '800px', willChange: 'opacity' }}
       aria-hidden="true"
     >
       {/* Shared gradient definition */}
@@ -158,48 +169,56 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
       </svg>
 
       {/* Continuous ambient falling Love Leaves */}
-      {AMBIENT_LEAVES.map((leaf) => (
-        <motion.div
-          key={`amb-${leaf.id}`}
-          initial={{
-            y: '-10vh',
-            x: 0,
-            rotateX: 0,
-            rotateY: 0,
-            rotateZ: 0,
-            opacity: 0,
-          }}
-          animate={{
-            y: '112vh',
-            x: [0, leaf.swayAmp, -leaf.swayAmp * 0.65, leaf.swayAmp * 0.45, 0],
-            rotateX: [0, leaf.rotX, leaf.rotX * 2],
-            rotateY: [0, leaf.rotY, leaf.rotY * 1.8],
-            rotateZ: [0, leaf.rotZ * 0.5, leaf.rotZ],
-            opacity: [0, leaf.opacity, leaf.opacity, 0],
-          }}
-          transition={{
-            duration: leaf.duration,
-            delay: leaf.delay,
-            repeat: Infinity,
-            ease: 'linear',
-            opacity: {
+      {AMBIENT_LEAVES.map((leaf) => {
+        const edgeLeft =
+          leaf.id % 2 === 0
+            ? 1.5 + (leaf.leftPercent % 11)
+            : 87.5 + (leaf.leftPercent % 11);
+        const resolvedLeft = edgesOnly ? edgeLeft : leaf.leftPercent;
+
+        return (
+          <motion.div
+            key={`amb-${leaf.id}`}
+            initial={{
+              y: '-10vh',
+              x: 0,
+              rotateX: 0,
+              rotateY: 0,
+              rotateZ: 0,
+              opacity: 0,
+            }}
+            animate={{
+              y: '112vh',
+              x: [0, leaf.swayAmp, -leaf.swayAmp * 0.65, leaf.swayAmp * 0.45, 0],
+              rotateX: [0, leaf.rotX, leaf.rotX * 2],
+              rotateY: [0, leaf.rotY, leaf.rotY * 1.8],
+              rotateZ: [0, leaf.rotZ * 0.5, leaf.rotZ],
+              opacity: [0, leaf.opacity, leaf.opacity, 0],
+            }}
+            transition={{
               duration: leaf.duration,
               delay: leaf.delay,
               repeat: Infinity,
-              times: [0, 0.08, 0.88, 1],
-            },
-          }}
-          style={{
-            position: 'absolute',
-            left: `${leaf.leftPercent}%`,
-            top: 0,
-            filter: leaf.blurPx > 0 ? `blur(${leaf.blurPx}px)` : undefined,
-            willChange: 'transform, opacity',
-          }}
-        >
-          <LoveLeafShape size={leaf.size} gradId={gradId} />
-        </motion.div>
-      ))}
+              ease: 'linear',
+              opacity: {
+                duration: leaf.duration,
+                delay: leaf.delay,
+                repeat: Infinity,
+                times: [0, 0.08, 0.88, 1],
+              },
+            }}
+            style={{
+              position: 'absolute',
+              left: `${resolvedLeft}%`,
+              top: 0,
+              filter: leaf.blurPx > 0 ? `blur(${leaf.blurPx}px)` : undefined,
+              willChange: 'transform, opacity',
+            }}
+          >
+            <LoveLeafShape size={leaf.size} gradId={gradId} />
+          </motion.div>
+        );
+      })}
 
       {/* Extra lush shower bursts on slide changes & paper unfold */}
       {bursts.map((burst) => (
@@ -246,6 +265,6 @@ export const FallingRosePetals: React.FC<FallingRosePetalsProps> = ({
           ))}
         </React.Fragment>
       ))}
-    </div>
+    </motion.div>
   );
 };
