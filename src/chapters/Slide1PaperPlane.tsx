@@ -115,7 +115,7 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
 
   // Preload sealed & still open letter images for zero-flash crossfades
   useEffect(() => {
-    ['/images/letter-sealed.png', '/images/letter-open-still.png'].forEach((src) => {
+    ['./images/letter-sealed.png', './images/letter-open-still.png'].forEach((src) => {
       const img = new Image();
       img.src = src;
     });
@@ -500,7 +500,7 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
             <g transform={`scale(${SCENE_SCALE_1080})`}>
               {!bgError && (
                 <image
-                  href="/images/slide1-bg.png"
+                  href="./images/slide1-bg.png"
                   x="0"
                   y="0"
                   width="1344"
@@ -775,7 +775,7 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
               {!videoError && (
                 <video
                   ref={videoRef}
-                  src="/videos/letter-open-transition.mp4"
+                  src="./videos/letter-open-transition.mp4"
                   preload="auto"
                   muted
                   playsInline
@@ -792,7 +792,7 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
               {/* Crisp Still Open-Letter Image (crossfades in over final 0.35s, stays still until Close) */}
               {isOpenedLivingState && !stillImgError && (
                 <img
-                  src="/images/letter-open-still.png"
+                  src="./images/letter-open-still.png"
                   alt="For My Angel, Nandhu — Happy 19th Birthday"
                   draggable={false}
                   onError={() => setStillImgError(true)}
@@ -842,7 +842,7 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
               {/* Beat 3: Sealed Envelope — watermark-free 1920x1080, pointer-events-none & opacity-0 on tap */}
               {!sealedImgError && (
                 <img
-                  src="/images/letter-sealed.png"
+                  src="./images/letter-sealed.png"
                   alt="For My Angel, Nandhu — Tap to open Ashwin's letter"
                   draggable={false}
                   onError={() => setSealedImgError(true)}

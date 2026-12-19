@@ -129,7 +129,7 @@ export const Slide2CandleBlow: React.FC<Slide2CandleBlowProps> = ({
 
   useEffect(() => {
     const img = new Image();
-    img.src = '/images/cake-blow-cut-scene.png';
+    img.src = './images/cake-blow-cut-scene.png';
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -346,7 +346,7 @@ export const Slide2CandleBlow: React.FC<Slide2CandleBlowProps> = ({
         >
           {!bgError && (
             <img
-              src="/images/cake-blow-cut-scene.png"
+              src="./images/cake-blow-cut-scene.png"
               alt="Ashwin holding the birthday knife beside Angel Nandhu making a wish over their 19th cake"
               draggable={false}
               onError={() => setBgError(true)}

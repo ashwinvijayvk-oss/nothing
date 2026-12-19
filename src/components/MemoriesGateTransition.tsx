@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { MEDIA_PATHS } from '../config/mediaPaths';
 
 export type GateTransitionPhase = 'entering' | 'playing' | 'exiting';
 
@@ -99,7 +100,7 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
       {!videoError ? (
         <video
           ref={videoRef}
-          src="/videos/memories-gate-transition.mp4"
+          src={MEDIA_PATHS.gateTransitionVideo}
           muted
           playsInline
           autoPlay

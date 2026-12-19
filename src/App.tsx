@@ -15,10 +15,11 @@ import { Slide3AzhagiyeLyrics } from './chapters/Slide3AzhagiyeLyrics';
 import { LandingGallery } from './chapters/LandingGallery';
 import { Slide4NandhanaPortraits } from './chapters/Slide4NandhanaPortraits';
 import { LOVE_STORY } from './config/loveStory';
+import { MEDIA_PATHS, STAGE_DIMENSIONS } from './config/mediaPaths';
 import { audioController } from './utils/audioController';
 
-const STAGE_W = 1920;
-const STAGE_H = 1080;
+const STAGE_W = STAGE_DIMENSIONS.width;
+const STAGE_H = STAGE_DIMENSIONS.height;
 
 type AppStage =
   | 'slide1'
@@ -71,7 +72,7 @@ export const App: React.FC = () => {
 
   // Preload Phase 2 artwork early for zero-flash transitions
   useEffect(() => {
-    ['/images/holding-hands-transition.png', '/images/cake-blow-cut-scene.png'].forEach(
+    [MEDIA_PATHS.holdingHandsImage, MEDIA_PATHS.cakeSceneImage].forEach(
       (src) => {
         const img = new Image();
         img.src = src;
@@ -200,7 +201,7 @@ export const App: React.FC = () => {
               />
               {/* Preload transition video (video_1.mp4) + first Slide 3 clip silently while on Slide 2 */}
               <video
-                src="/videos/memories-gate-transition.mp4"
+                src={MEDIA_PATHS.gateTransitionVideo}
                 preload="auto"
                 muted
                 playsInline
@@ -208,7 +209,7 @@ export const App: React.FC = () => {
                 aria-hidden="true"
               />
               <video
-                src="/videos/clip-1.mp4"
+                src={MEDIA_PATHS.lyricsClips[0]}
                 preload="auto"
                 muted
                 playsInline

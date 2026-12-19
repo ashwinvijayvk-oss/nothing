@@ -1,3 +1,5 @@
+import { MEDIA_PATHS } from './mediaPaths';
+
 export type PolaroidMediaType = 'image' | 'video';
 
 export interface SyncedLyricLine {
@@ -118,7 +120,7 @@ export const LOVE_STORY: LoveStoryConfig = {
   soundtrack: {
     title: 'Annakiliye',
     artist: 'Smith Asher, Dheekshitha',
-    src: '/music/our-song.mp3',
+    src: MEDIA_PATHS.soundtrack,
   },
   slideThemes: [
     {
@@ -220,12 +222,12 @@ export const LOVE_STORY: LoveStoryConfig = {
     {
       id: 1,
       type: 'image',
-      src: '/photos/1.jpg',
+      src: './photos/1.jpg',
       caption: 'Even the butterflies know where the prettiest smile is ♡',
       date: 'My Favorite Face',
       songTitle: 'Kanna Veesi',
       songArtist: 'Memory I · Candlelight Cut',
-      songSrc: '/music/song1.mp3',
+      songSrc: './music/song1.mp3',
       themeColor: '#2B0E18',
       themeAccent: '#D48A42',
       lyrics: [
@@ -259,12 +261,12 @@ export const LOVE_STORY: LoveStoryConfig = {
     {
       id: 2,
       type: 'image',
-      src: '/photos/2.jpg',
+      src: './photos/2.jpg',
       caption: 'Effortlessly pretty, even on the simplest days',
       date: 'Pure Softness',
       songTitle: 'Munbe Vaa',
       songArtist: 'Memory II · Emerald Glow',
-      songSrc: '/music/song2.mp3',
+      songSrc: './music/song2.mp3',
       themeColor: '#0A2224',
       themeAccent: '#F3D5A5',
       lyrics: [
@@ -298,12 +300,12 @@ export const LOVE_STORY: LoveStoryConfig = {
     {
       id: 3,
       type: 'image',
-      src: '/photos/3.jpg',
+      src: './photos/3.jpg',
       caption: 'Jhumkas, soft sunlight, and the glow that stops my heart',
       date: 'Golden Glow',
       songTitle: 'Enna Solla Pogirai',
       songArtist: 'Memory III · Velvet Rose',
-      songSrc: '/music/song3.mp3',
+      songSrc: './music/song3.mp3',
       themeColor: '#2E1019',
       themeAccent: '#F3D5A5',
       lyrics: [
@@ -337,12 +339,12 @@ export const LOVE_STORY: LoveStoryConfig = {
     {
       id: 4,
       type: 'image',
-      src: '/photos/4.jpg',
+      src: './photos/4.jpg',
       caption: 'Car rides & candid smiles — my favorite view in the world',
       date: 'Always You',
       songTitle: 'Nee Partha Vizhigal',
       songArtist: 'Memory IV · Espresso Amber',
-      songSrc: '/music/song4.mp3',
+      songSrc: './music/song4.mp3',
       themeColor: '#24150E',
       themeAccent: '#D48A42',
       lyrics: [
@@ -376,12 +378,12 @@ export const LOVE_STORY: LoveStoryConfig = {
     {
       id: 5,
       type: 'video',
-      src: '/photos/5.mp4',
+      src: './photos/5.mp4',
       caption: 'The cutest moving Polaroid in my entire universe ✨',
       date: '100% Adorable',
       songTitle: 'Unakaga',
       songArtist: 'Memory V · Plum Crimson Dusk',
-      songSrc: '/music/song5.mp3',
+      songSrc: './music/song5.mp3',
       themeColor: '#1E1026',
       themeAccent: '#D94A6A',
       lyrics: [
@@ -414,15 +416,15 @@ export const LOVE_STORY: LoveStoryConfig = {
     },
   ],
   videoPlaylist: [
-    { id: 1, title: 'Memory Clip 1', src: '/videos/clip-1.mp4' },
-    { id: 2, title: 'Memory Clip 2', src: '/videos/clip-2.mp4' },
-    { id: 3, title: 'Memory Clip 3', src: '/videos/clip-3.mp4' },
-    { id: 4, title: 'Memory Clip 4', src: '/videos/clip-4.mp4' },
-    { id: 5, title: 'Memory Clip 5', src: '/videos/clip-5.mp4' },
-    { id: 6, title: 'Memory Clip 6', src: '/videos/clip-6.mp4' },
-    { id: 7, title: 'Memory Clip 7', src: '/videos/clip-7.mp4' },
-    { id: 8, title: 'Memory Clip 8', src: '/videos/clip-8.mp4' },
-    { id: 9, title: 'Memory Clip 9', src: '/videos/clip-9.mp4' },
+    { id: 1, title: 'Memory Clip 1', src: MEDIA_PATHS.lyricsClips[0] },
+    { id: 2, title: 'Memory Clip 2', src: MEDIA_PATHS.lyricsClips[1] },
+    { id: 3, title: 'Memory Clip 3', src: MEDIA_PATHS.lyricsClips[2] },
+    { id: 4, title: 'Memory Clip 4', src: MEDIA_PATHS.lyricsClips[3] },
+    { id: 5, title: 'Memory Clip 5', src: MEDIA_PATHS.lyricsClips[4] },
+    { id: 6, title: 'Memory Clip 6', src: MEDIA_PATHS.lyricsClips[5] },
+    { id: 7, title: 'Memory Clip 7', src: MEDIA_PATHS.lyricsClips[6] },
+    { id: 8, title: 'Memory Clip 8', src: MEDIA_PATHS.lyricsClips[7] },
+    { id: 9, title: 'Memory Clip 9', src: MEDIA_PATHS.lyricsClips[8] },
   ],
   azhagiyeLyrics: [
     { time: 0, line: '♪  Azhagiye  ♪' },

@@ -8,13 +8,14 @@ import React, {
 } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LOVE_STORY, type VideoPlaylistItem } from '../config/loveStory';
+import { SONG_TIMING } from '../config/mediaPaths';
 import { audioController } from '../utils/audioController';
 import { ANNAKILIYE_LYRICS, type LyricLineItem } from '../utils/lyricsParser';
 
 // Clip-bound audio window for "Annakiliye" (Smith Asher, Dheekshitha)
-const SONG_CLIP_START = 26.0; // Start timestamp (sec) in our-song.mp3 when Clip 1 begins
-const SONG_CLIP_END = 0; // 0 = auto-end smoothly when Clip 9 finishes
-const AUDIO_FADEOUT_MS = 800; // Smooth volume ramp-down (~0.8s) on Clip 9 end
+const SONG_CLIP_START = SONG_TIMING.clipStartSec;
+const SONG_CLIP_END = SONG_TIMING.clipEndSec;
+const AUDIO_FADEOUT_MS = SONG_TIMING.fadeOutMs;
 
 const DEFAULT_FALLBACK_DURATION_SEC = 84;
 const DEFAULT_FALLBACK_START_SEC = 0.0;

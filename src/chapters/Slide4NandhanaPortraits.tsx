@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { MEDIA_PATHS } from '../config/mediaPaths';
 
 /**
  * Slide 4: "NANDHANA" WebGL2 Portrait Ring Portfolio.
@@ -47,7 +48,7 @@ export const Slide4NandhanaPortraits: React.FC = () => {
     >
       <iframe
         ref={iframeRef}
-        src="/nandhana-portraits.html"
+        src={MEDIA_PATHS.portraitsPortfolio}
         title="NANDHANA, portraits"
         onLoad={() => setIsLoaded(true)}
         allow="fullscreen"

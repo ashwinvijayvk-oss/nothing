@@ -30,7 +30,7 @@ export const HoldingHandsTransition: React.FC<HoldingHandsTransitionProps> = ({
 
   // Preload both transition and destination images
   useEffect(() => {
-    ['/images/holding-hands-transition.png', '/images/cake-blow-cut-scene.png'].forEach(
+    ['./images/holding-hands-transition.png', './images/cake-blow-cut-scene.png'].forEach(
       (src) => {
         const img = new Image();
         img.src = src;
@@ -83,7 +83,7 @@ export const HoldingHandsTransition: React.FC<HoldingHandsTransitionProps> = ({
       >
         {!imgError && (
           <motion.img
-            src="/images/holding-hands-transition.png"
+            src="./images/holding-hands-transition.png"
             alt="Ashwin and Angel Nandhu walking side-by-side holding hands"
             draggable={false}
             onError={() => setImgError(true)}
