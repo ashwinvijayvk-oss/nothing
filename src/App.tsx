@@ -12,12 +12,22 @@ import { FallingRosePetals } from './components/FallingRosePetals';
 import { Slide1PaperPlane } from './chapters/Slide1PaperPlane';
 import { Slide2CandleBlow } from './chapters/Slide2CandleBlow';
 import { Slide3AzhagiyeLyrics } from './chapters/Slide3AzhagiyeLyrics';
+import { LandingGallery } from './chapters/LandingGallery';
+import { Slide4NandhanaPortraits } from './chapters/Slide4NandhanaPortraits';
 import { LOVE_STORY } from './config/loveStory';
+import { audioController } from './utils/audioController';
 
 const STAGE_W = 1920;
 const STAGE_H = 1080;
 
-type AppStage = 'slide1' | 'transition1to2' | 'slide2' | 'gate2to3' | 'slide3';
+type AppStage =
+  | 'slide1'
+  | 'transition1to2'
+  | 'slide2'
+  | 'gate2to3'
+  | 'slide3'
+  | 'landing'
+  | 'slide4';
 
 function computeStageScale(): number {
   if (typeof window === 'undefined') return 1;
@@ -29,7 +39,14 @@ export const App: React.FC = () => {
   const [stage, setStage] = useState<AppStage>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('stage');
-      if (param === 'slide2' || param === 'slide3') return param;
+      if (
+        param === 'slide2' ||
+        param === 'slide3' ||
+        param === 'landing' ||
+        param === 'slide4'
+      ) {
+        return param;
+      }
     }
     return 'slide1';
   });
@@ -94,10 +111,11 @@ export const App: React.FC = () => {
     transitionTimersRef.current.push(beatBTimer, beatCTimer, finishTimer);
   }, [clearTransitionTimers, triggerPetals]);
 
-  // Slide 2 ("Into Memories ✨") -> smooth 0.6s crossfade into Golden Gate video (no rose petals)
+  // Slide 2 ("Into Memories ✨") -> play video_1.mp4 transition (no rose petals, pause audio so Annakiliye starts on Clip 1)
   const handleEnterMemoriesGate = useCallback(() => {
     if (gatePhase !== null) return;
     clearTransitionTimers();
+    audioController.pause();
     setGatePhase('entering');
 
     const swapTimer = window.setTimeout(() => {
@@ -108,28 +126,43 @@ export const App: React.FC = () => {
     transitionTimersRef.current.push(swapTimer);
   }, [clearTransitionTimers, gatePhase]);
 
-  // Gate finishes -> smooth 0.8s ease-out crossfade straight into Slide 3 ("Azhagiye" synced lyrics)
+  // Transition video finishes -> crisp cut transition straight into Slide 3 ("Annakiliye" synced lyrics)
   const handleGateComplete = useCallback(() => {
     setStage('slide3');
-    setGatePhase('exiting');
-
-    const finishTimer = window.setTimeout(() => {
-      setGatePhase(null);
-    }, 850);
-
-    transitionTimersRef.current.push(finishTimer);
+    setGatePhase(null);
   }, []);
 
-  const activeTheme =
-    stage === 'slide3'
-      ? LOVE_STORY.slideThemes[2]
-      : stage === 'slide2' || stage === 'gate2to3'
-        ? LOVE_STORY.slideThemes[1]
-        : LOVE_STORY.slideThemes[0];
+  // Lyrics slide finishes (or user advances) -> stop audio cleanly and enter Landing Gallery
+  const handleSlide3Complete = useCallback(() => {
+    clearTransitionTimers();
+    audioController.pause();
+    setStage('landing');
+  }, [clearTransitionTimers]);
 
-  // Zero rose petals during Golden Gate transition; keep edge petals active on Slide 3
+  // Tap/click anywhere on Landing Gallery -> enter NANDHANA portrait ring
+  const handleEnterPortraits = useCallback(() => {
+    clearTransitionTimers();
+    setStage('slide4');
+  }, [clearTransitionTimers]);
+
+  const activeBackground =
+    stage === 'slide4'
+      ? '#181210'
+      : stage === 'landing'
+        ? '#000000'
+        : stage === 'slide3'
+          ? LOVE_STORY.slideThemes[2].background
+          : stage === 'slide2' || stage === 'gate2to3'
+            ? LOVE_STORY.slideThemes[1].background
+            : LOVE_STORY.slideThemes[0].background;
+
+  // Zero rose petals during the transition video, Landing Gallery, or NANDHANA portrait ring; keep edge petals active on Slide 3
   const showPetals =
-    stage === 'slide3' || (gatePhase === null && stage !== 'gate2to3');
+    stage === 'slide3' ||
+    (gatePhase === null &&
+      stage !== 'gate2to3' &&
+      stage !== 'landing' &&
+      stage !== 'slide4');
 
   return (
     <MotionConfig reducedMotion="user">
@@ -142,7 +175,7 @@ export const App: React.FC = () => {
             height: `${STAGE_H}px`,
             transform: `scale(${stageScale})`,
             transformOrigin: 'center center',
-            background: activeTheme.background,
+            background: activeBackground,
             transition: 'background 1.1s ease',
             willChange: 'transform',
           }}
@@ -165,7 +198,7 @@ export const App: React.FC = () => {
                 onTriggerPetals={triggerPetals}
                 onContinue={handleEnterMemoriesGate}
               />
-              {/* Preload Golden Gate clip + first Slide 3 clip silently while on Slide 2 */}
+              {/* Preload transition video (video_1.mp4) + first Slide 3 clip silently while on Slide 2 */}
               <video
                 src="/videos/memories-gate-transition.mp4"
                 preload="auto"
@@ -186,12 +219,20 @@ export const App: React.FC = () => {
           )}
 
           {/* Slide 3: Apple Music 1920x1080 "Now Playing + Synced Lyrics" (9-Video Playlist) */}
-          {stage === 'slide3' && <Slide3AzhagiyeLyrics />}
+          {stage === 'slide3' && (
+            <Slide3AzhagiyeLyrics onComplete={handleSlide3Complete} />
+          )}
+
+          {/* Interstitial Landing Gallery (landing.html: tap/click anywhere -> NANDHANA portrait ring) */}
+          {stage === 'landing' && <LandingGallery onEnter={handleEnterPortraits} />}
+
+          {/* Slide 4: NANDHANA WebGL2 Portrait Ring Portfolio (1920x1080 isolated frame) */}
+          {stage === 'slide4' && <Slide4NandhanaPortraits />}
 
           {/* Pretty Holding Hands Transition (Slide 1 -> Slide 2) */}
           {transitionBeat !== null && <HoldingHandsTransition beat={transitionBeat} />}
 
-          {/* Golden Arch Gate Transition Video (Slide 2 -> Slide 3, no people / no petals) */}
+          {/* Transition Video (video_1.mp4: Slide 2 -> Slide 3, no overlays / no petals) */}
           {gatePhase !== null && (
             <MemoriesGateTransition phase={gatePhase} onGateComplete={handleGateComplete} />
           )}

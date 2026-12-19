@@ -21,6 +21,7 @@ class AudioController {
   private listeners = new Set<AudioListener>();
   private progressRaf: number | null = null;
   private playToken = 0;
+  private fadeRaf: number | null = null;
 
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -282,7 +283,109 @@ class AudioController {
     }
   }
 
+  private cancelFade() {
+    if (this.fadeRaf !== null) {
+      cancelAnimationFrame(this.fadeRaf);
+      this.fadeRaf = null;
+    }
+  }
+
+  /**
+   * Starts a track from a specific offset (e.g. SONG_CLIP_START) with optional looping.
+   * Cancels any in-flight fade-out and restores target volume immediately.
+   */
+  playTrackFrom(src: string, title: string, startTimeSec: number, loop = false): void {
+    this.cancelFade();
+    this.playToken += 1;
+    const token = this.playToken;
+
+    const targetStart = Math.max(0, Number.isFinite(startTimeSec) ? startTimeSec : 0);
+    const effectiveVol = this.state.isMuted ? 0 : this.state.volume;
+    const isSameTrack = this.state.currentSrc === src;
+
+    this.state.currentSrc = src;
+    this.state.currentTitle = title;
+    this.state.missingNote = null;
+
+    const seekAndPlay = () => {
+      try {
+        this.audio.currentTime = targetStart;
+      } catch {
+        // Metadata may not be ready yet; handled on loadedmetadata below
+      }
+      this.state.currentTime = targetStart;
+      const playPromise = this.audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          if (token !== this.playToken) return;
+          this.state.isPlaying = false;
+          this.stopRaf();
+          void this.verifyTrackExists(src, title, token);
+          this.emit();
+        });
+      }
+    };
+
+    try {
+      this.audio.loop = loop;
+      this.audio.volume = effectiveVol;
+      if (!isSameTrack || !this.audio.src) {
+        this.audio.src = src;
+        this.audio.load();
+      }
+
+      if (this.audio.readyState >= 1) {
+        seekAndPlay();
+      } else {
+        const onReady = () => {
+          this.audio.removeEventListener('loadedmetadata', onReady);
+          if (token !== this.playToken) return;
+          seekAndPlay();
+        };
+        this.audio.addEventListener('loadedmetadata', onReady);
+        seekAndPlay();
+      }
+    } catch {
+      this.state.isPlaying = false;
+      this.stopRaf();
+      this.state.missingNote = `Add ${src} to hear ${title}`;
+      this.emit();
+    }
+  }
+
+  /**
+   * Smoothly ramps audio.volume down to 0 over durationMs, pauses playback,
+   * and restores the user's saved volume afterward for future replays.
+   */
+  fadeOutAndPause(durationMs = 800): void {
+    this.cancelFade();
+    if (this.audio.paused || this.state.isMuted) {
+      this.pause();
+      return;
+    }
+
+    const startVol = this.audio.volume;
+    const savedVol = this.state.volume;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / Math.max(1, durationMs));
+      this.audio.volume = Math.max(0, startVol * (1 - t));
+      if (t < 1) {
+        this.fadeRaf = requestAnimationFrame(step);
+      } else {
+        this.fadeRaf = null;
+        this.pause();
+        this.audio.volume = this.state.isMuted ? 0 : savedVol;
+      }
+    };
+
+    this.fadeRaf = requestAnimationFrame(step);
+  }
+
   pause(): void {
+    this.cancelFade();
     try {
       this.audio.pause();
     } catch {

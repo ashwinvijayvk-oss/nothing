@@ -4,6 +4,30 @@ export interface LyricLineItem {
   side?: 'left' | 'right';
 }
 
+/**
+ * Best/hook section of "Annakiliye" (2026 Tamil single by Smith Asher & Dheekshitha).
+ * Timestamps are relative to SONG_CLIP_START (elapsed = audio.currentTime - SONG_CLIP_START).
+ * Can be overridden at runtime via parseLrcLyrics / parseJsonLyrics / parseLyricsAuto.
+ */
+export const ANNAKILIYE_LYRICS: LyricLineItem[] = [
+  { time: 0.0, text: 'Annakiliye nee varum vazhiye', side: 'left' },
+  { time: 4.2, text: 'Allaadi pogudhu maname', side: 'right' },
+  { time: 8.5, text: 'Annakiliye nee varum vazhiye', side: 'left' },
+  { time: 12.8, text: 'Thallaadi vaazura thaniye', side: 'right' },
+  { time: 18.2, text: 'Vennilavu vaazha venpanium mooda', side: 'left' },
+  { time: 22.8, text: 'Velichathai kaattudhu otha nodi paarvai', side: 'right' },
+  { time: 27.4, text: 'Ekkachakkamaaga ennangalum kooda', side: 'left' },
+  { time: 32.0, text: 'Ennai konjam meerinaan unna pathi paada', side: 'right' },
+  { time: 37.2, text: 'En kannellaam vaadudhu unnaiye thedudhu', side: 'left' },
+  { time: 41.8, text: 'Konjam nanjam illaama kondaadi paadudhu', side: 'right' },
+  { time: 46.4, text: 'Nee ennenna aagudhu enna pandhaadudhu', side: 'left' },
+  { time: 51.0, text: 'Unna sera en nenju thindaadi thedudhu', side: 'right' },
+  { time: 56.6, text: 'Annakiliye nee varum vazhiye', side: 'left' },
+  { time: 60.8, text: 'Allaadi pogudhu maname', side: 'right' },
+  { time: 65.2, text: 'Annakiliye nee varum vazhiye', side: 'left' },
+  { time: 69.6, text: 'Thallaadi vaazura thaniye... ♡', side: 'right' },
+];
+
 export const SAMPLE_LYRICS: LyricLineItem[] = [
   { time: 15.5, text: 'Waiting for a punnagai, siri di', side: 'left' },
   { time: 18.8, text: 'Kaanavillai heartbeat, thirudi', side: 'right' },

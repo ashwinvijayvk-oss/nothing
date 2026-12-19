@@ -10,17 +10,11 @@ interface MemoriesGateTransitionProps {
 
 const FALLBACK_TIMEOUT_MS = 3200;
 
-const SEAMLESS_EDGE_VIGNETTE = [
-  'linear-gradient(to right, #0B0709 0%, rgba(11,7,9,0.58) 4%, transparent 13%, transparent 87%, rgba(11,7,9,0.58) 96%, #0B0709 100%)',
-  'linear-gradient(to bottom, #0B0709 0%, rgba(11,7,9,0.52) 4%, transparent 13%, transparent 86%, rgba(11,7,9,0.62) 95%, #0B0709 100%)',
-].join(', ');
-
 /**
- * 1920x1080 Golden Arch Gate video transition after Slide 2 cake cutting.
- * Crossfades in smoothly (0.6s) over Slide 2 with no people and no rose petals,
- * lets the gate open and camera pull forward through the archway, then
- * crossfades smoothly (0.8s ease-out) into Slide 3 on video ended (or ~3.2s fallback).
- * Keeps audioController music playing continuously without pause or jump.
+ * 1920x1080 transition video (public/videos/memories-gate-transition.mp4 / video_1.mp4)
+ * triggered by clicking "Into Memories ✨" on Slide 2.
+ * Plays cleanly with no overlay text, no rose petals, and without starting
+ * Slide 3's "Annakiliye" audio prematurely. Hands off to Slide 3 with a crisp cut on ended.
  */
 export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
   phase,
@@ -31,7 +25,7 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
   const timerRef = useRef<number | null>(null);
   const [videoError, setVideoError] = useState(false);
 
-  const triggerGateComplete = useCallback(() => {
+  const triggerComplete = useCallback(() => {
     if (completedRef.current) return;
     completedRef.current = true;
     if (timerRef.current !== null) {
@@ -47,10 +41,10 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
         window.clearTimeout(timerRef.current);
       }
       timerRef.current = window.setTimeout(() => {
-        triggerGateComplete();
+        triggerComplete();
       }, ms);
     },
-    [triggerGateComplete]
+    [triggerComplete]
   );
 
   useEffect(() => {
@@ -69,8 +63,9 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
       }
     }
 
-    // Initial fallback if video metadata never loads cleanly
-    scheduleSafetyTimeout(FALLBACK_TIMEOUT_MS);
+    if (vid && !videoError && Number.isFinite(vid.duration) && vid.duration > 0) {
+      scheduleSafetyTimeout(Math.round(vid.duration * 1000) + 500);
+    }
 
     return () => {
       if (timerRef.current !== null) {
@@ -83,8 +78,7 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
   const handleLoadedMetadata = () => {
     const vid = videoRef.current;
     if (vid && Number.isFinite(vid.duration) && vid.duration > 0) {
-      // Let the full gate clip open and glide forward, handing off on ended (or right before end)
-      scheduleSafetyTimeout(Math.round(vid.duration * 1000) + 250);
+      scheduleSafetyTimeout(Math.round(vid.duration * 1000) + 500);
     }
   };
 
@@ -92,62 +86,65 @@ export const MemoriesGateTransition: React.FC<MemoriesGateTransitionProps> = ({
 
   return (
     <motion.section
-      aria-label="Golden memories gate transition"
+      aria-label="Memories transition video"
       initial={{ opacity: 0 }}
       animate={{ opacity: isExiting ? 0 : 1 }}
       transition={{
-        duration: isExiting ? 0.8 : 0.6,
-        ease: isExiting ? 'easeOut' : [0.22, 1, 0.36, 1],
+        duration: isExiting ? 0 : 0.45,
+        ease: [0.22, 1, 0.36, 1],
       }}
-      className="pointer-events-none fixed inset-0 z-[65] flex h-full w-full items-center justify-center overflow-hidden bg-[#0B0709]"
+      className="pointer-events-none fixed inset-0 z-[65] h-full w-full overflow-hidden bg-[#0B0709]"
       style={{ willChange: 'opacity' }}
     >
-      <motion.div
-        initial={{ scale: 1.01 }}
-        animate={{ scale: isExiting ? 1.03 : 1 }}
-        transition={{ duration: 0.8, ease: 'easeOut' }}
-        className="relative h-full w-full overflow-hidden bg-[#0B0709]"
-        style={{
-          WebkitMaskImage:
-            'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
-          maskImage:
-            'radial-gradient(ellipse 98% 96% at 50% 50%, black 70%, rgba(0,0,0,0.68) 88%, transparent 100%)',
-          willChange: 'transform',
-        }}
-      >
-        {!videoError ? (
-          <video
-            ref={videoRef}
-            src="/videos/memories-gate-transition.mp4"
-            muted
-            playsInline
-            autoPlay
-            preload="auto"
-            onLoadedMetadata={handleLoadedMetadata}
-            onEnded={triggerGateComplete}
-            onError={() => {
-              setVideoError(true);
-              triggerGateComplete();
-            }}
-            className="h-full w-full object-cover object-center select-none"
-          />
-        ) : (
-          <div
-            className="h-full w-full"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 45%, rgba(229, 201, 154, 0.28) 0%, rgba(92, 56, 28, 0.34) 42%, #0B0709 82%)',
-            }}
-          />
-        )}
-
-        {/* Seamless 4-edge #0B0709 vignette */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{ background: SEAMLESS_EDGE_VIGNETTE }}
-          aria-hidden="true"
+      {!videoError ? (
+        <video
+          ref={videoRef}
+          src="/videos/memories-gate-transition.mp4"
+          muted
+          playsInline
+          autoPlay
+          loop={false}
+          preload="auto"
+          onLoadedMetadata={handleLoadedMetadata}
+          onEnded={triggerComplete}
+          onError={() => {
+            setVideoError(true);
+            triggerComplete();
+          }}
+          className="h-full w-full object-cover object-center select-none"
+          style={{
+            transform: 'scale(1.04)',
+            transformOrigin: 'center center',
+            willChange: 'transform',
+          }}
         />
-      </motion.div>
+      ) : (
+        <div className="h-full w-full bg-[#0B0709]" />
+      )}
+
+      {/* Seamless corner color-matching blur + soft ambient vignette to remove any baked-in bottom-right/bottom-left corner watermark */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 30% 28% at 100% 100%, rgba(11, 7, 9, 0.72) 0%, rgba(11, 7, 9, 0.28) 46%, transparent 78%), radial-gradient(ellipse 26% 24% at 0% 100%, rgba(11, 7, 9, 0.56) 0%, rgba(11, 7, 9, 0.18) 48%, transparent 80%)',
+          willChange: 'opacity',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 right-0 h-[210px] w-[280px]"
+        style={{
+          backdropFilter: 'blur(24px)',
+          WebkitBackdropFilter: 'blur(24px)',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 92% 92% at 96% 96%, black 0%, black 42%, transparent 82%)',
+          maskImage:
+            'radial-gradient(ellipse 92% 92% at 96% 96%, black 0%, black 42%, transparent 82%)',
+          willChange: 'opacity',
+        }}
+      />
     </motion.section>
   );
 };

@@ -9,10 +9,15 @@ import React, {
 import { motion, AnimatePresence } from 'framer-motion';
 import { LOVE_STORY, type VideoPlaylistItem } from '../config/loveStory';
 import { audioController } from '../utils/audioController';
-import { SAMPLE_LYRICS, type LyricLineItem } from '../utils/lyricsParser';
+import { ANNAKILIYE_LYRICS, type LyricLineItem } from '../utils/lyricsParser';
 
-const DEFAULT_FALLBACK_DURATION_SEC = 225;
-const DEFAULT_FALLBACK_START_SEC = 14.0;
+// Clip-bound audio window for "Annakiliye" (Smith Asher, Dheekshitha)
+const SONG_CLIP_START = 26.0; // Start timestamp (sec) in our-song.mp3 when Clip 1 begins
+const SONG_CLIP_END = 0; // 0 = auto-end smoothly when Clip 9 finishes
+const AUDIO_FADEOUT_MS = 800; // Smooth volume ramp-down (~0.8s) on Clip 9 end
+
+const DEFAULT_FALLBACK_DURATION_SEC = 84;
+const DEFAULT_FALLBACK_START_SEC = 0.0;
 const INSTRUMENTAL_GAP_MIN_SEC = 6;
 const COLOR_SAMPLE_INTERVAL_MS = 500;
 
@@ -85,9 +90,15 @@ function extractDominantColors(
   }
 }
 
-export const Slide3AzhagiyeLyrics: React.FC = () => {
+export interface Slide3AzhagiyeLyricsProps {
+  onComplete?: () => void;
+}
+
+export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
+  onComplete,
+}) => {
   const playlist: VideoPlaylistItem[] = LOVE_STORY.videoPlaylist;
-  const lyrics: LyricLineItem[] = SAMPLE_LYRICS;
+  const lyrics: LyricLineItem[] = ANNAKILIYE_LYRICS;
 
   const [activeSlot, setActiveSlot] = useState<'A' | 'B'>('A');
   const [slotSrc, setSlotSrc] = useState<{ A: string; B: string }>(() => ({
@@ -123,14 +134,40 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
   const slotSrcRef = useRef(slotSrc);
   slotSrcRef.current = slotSrc;
   const playlistCompleteRef = useRef(false);
+  const clipAudioStartedRef = useRef(false);
+  const audioFadeTriggeredRef = useRef(false);
   const preloadTimerRef = useRef<number | null>(null);
+  const completeTimerRef = useRef<number | null>(null);
   const fallbackClockRef = useRef(DEFAULT_FALLBACK_START_SEC);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const stopClipBoundAudio = useCallback(() => {
+    if (audioFadeTriggeredRef.current) return;
+    audioFadeTriggeredRef.current = true;
+    audioController.fadeOutAndPause(AUDIO_FADEOUT_MS);
+  }, []);
+
+  const handleAdvanceToPortraits = useCallback(() => {
+    if (completeTimerRef.current !== null) {
+      window.clearTimeout(completeTimerRef.current);
+      completeTimerRef.current = null;
+    }
+    playlistCompleteRef.current = true;
+    audioFadeTriggeredRef.current = true;
+    audioController.pause();
+    onCompleteRef.current?.();
+  }, []);
 
   useEffect(() => {
     return () => {
       if (preloadTimerRef.current !== null) {
         window.clearTimeout(preloadTimerRef.current);
       }
+      if (completeTimerRef.current !== null) {
+        window.clearTimeout(completeTimerRef.current);
+      }
+      audioController.pause();
     };
   }, []);
 
@@ -139,12 +176,22 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
     []
   );
 
-  // Autoplay Clip 1 cleanly in slot A (muted so Azhagiye audio plays uninterrupted)
+  // Start "Annakiliye" at SONG_CLIP_START right when Clip 1 begins on the cut into Slide 3
   useEffect(() => {
     const vidA = videoARef.current;
     if (vidA && slotSrc.A) {
       vidA.loop = false;
       vidA.muted = true;
+      if (!clipAudioStartedRef.current) {
+        clipAudioStartedRef.current = true;
+        audioFadeTriggeredRef.current = false;
+        audioController.playTrackFrom(
+          LOVE_STORY.soundtrack.src,
+          LOVE_STORY.soundtrack.title,
+          SONG_CLIP_START,
+          false
+        );
+      }
       const p = vidA.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => undefined);
@@ -172,8 +219,15 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
 
     const nextIdx = findNextUnplayedIndex(playedIndicesRef.current);
     if (nextIdx === -1) {
-      // Hold cleanly on the final frame of clip 9 without replaying earlier clips
+      // Fade out "Annakiliye" smoothly on Clip 9 end, then advance into NANDHANA portrait ring
       playlistCompleteRef.current = true;
+      stopClipBoundAudio();
+      if (onCompleteRef.current && completeTimerRef.current === null) {
+        completeTimerRef.current = window.setTimeout(() => {
+          completeTimerRef.current = null;
+          onCompleteRef.current?.();
+        }, AUDIO_FADEOUT_MS + 150);
+      }
       return;
     }
 
@@ -232,7 +286,7 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
     } else {
       startAndFlip();
     }
-  }, [findNextUnplayedIndex, playlist]);
+  }, [findNextUnplayedIndex, playlist, stopClipBoundAudio]);
 
   const handleVideoEnded = useCallback(
     (slot: 'A' | 'B') => {
@@ -294,7 +348,7 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
     [lyrics]
   );
 
-  // Real-time rAF sync against audio.currentTime (or clip/clock fallback) + bass scaling (1.0 -> 1.08)
+  // Real-time rAF sync against elapsed = audio.currentTime - SONG_CLIP_START + bass scaling (1.0 -> 1.08)
   useEffect(() => {
     let rafId: number | null = null;
     let lastTime = performance.now();
@@ -304,15 +358,19 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
       lastTime = now;
 
       if (audioController.hasLoadedAudio()) {
-        syncClockAndLyrics(audioController.getCurrentTime());
+        const rawTime = audioController.getCurrentTime();
+        if (SONG_CLIP_END > SONG_CLIP_START && rawTime >= SONG_CLIP_END) {
+          stopClipBoundAudio();
+        }
+        const elapsed = Math.max(0, rawTime - SONG_CLIP_START);
+        syncClockAndLyrics(elapsed);
       } else {
         const maxLyricTime =
           lyrics.length > 0
-            ? Math.max(DEFAULT_FALLBACK_DURATION_SEC, lyrics[lyrics.length - 1].time + 12)
+            ? Math.max(DEFAULT_FALLBACK_DURATION_SEC, lyrics[lyrics.length - 1].time + 10)
             : DEFAULT_FALLBACK_DURATION_SEC;
-        fallbackClockRef.current += dt;
-        if (fallbackClockRef.current >= maxLyricTime) {
-          fallbackClockRef.current = 0;
+        if (!playlistCompleteRef.current) {
+          fallbackClockRef.current = Math.min(maxLyricTime, fallbackClockRef.current + dt);
         }
         syncClockAndLyrics(fallbackClockRef.current);
       }
@@ -330,7 +388,7 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [lyrics, syncClockAndLyrics]);
+  }, [lyrics, stopClipBoundAudio, syncClockAndLyrics]);
 
   // Measure active lyric line offset to keep active line anchored at y = 380px
   const recalcTrackOffset = useCallback(() => {
@@ -352,12 +410,12 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
     return () => ro.disconnect();
   }, [recalcTrackOffset]);
 
-  // Click-to-seek on any lyric line
+  // Click-to-seek on any lyric line (offset relative to SONG_CLIP_START)
   const seekTo = useCallback(
-    (targetSeconds: number) => {
-      const clamped = Math.max(0, targetSeconds);
+    (targetElapsedSec: number) => {
+      const clamped = Math.max(0, targetElapsedSec);
       if (audioController.hasLoadedAudio()) {
-        audioController.seek(clamped);
+        audioController.seek(SONG_CLIP_START + clamped);
       } else {
         fallbackClockRef.current = clamped;
       }
@@ -383,10 +441,9 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
 
   return (
     <motion.section
-      aria-label="Azhagiye — Uncropped Memories & Synced Lyrics"
-      initial={{ opacity: 0 }}
+      aria-label="Annakiliye — Uncropped Memories & Synced Lyrics"
+      initial={{ opacity: 1 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.8, ease: 'easeOut' }}
       className="relative h-full w-full aspect-[16/9] overflow-hidden bg-[#0B0709] select-none font-apple"
       style={{
         background:
@@ -534,9 +591,9 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
           />
         </div>
 
-        {/* Clean bold title "Azhagiye" only */}
+        {/* Clean bold title "Annakiliye" + artist credit */}
         <h1
-          className="mt-6 m-0 text-center font-bold tracking-tight text-white"
+          className="mt-5 m-0 text-center font-bold tracking-tight text-white"
           style={{
             fontSize: '40px',
             lineHeight: 1.15,
@@ -544,8 +601,19 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
             textShadow: '0 2px 22px rgba(0, 0, 0, 0.55)',
           }}
         >
-          Azhagiye
+          {LOVE_STORY.soundtrack.title}
         </h1>
+        <p
+          className="mt-1 m-0 text-center font-medium text-white/70"
+          style={{
+            fontSize: '22px',
+            lineHeight: 1.25,
+            letterSpacing: '-0.01em',
+            textShadow: '0 2px 16px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          {LOVE_STORY.soundtrack.artist}
+        </p>
       </div>
 
       {/* ==================================================================== */}
@@ -724,6 +792,22 @@ export const Slide3AzhagiyeLyrics: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* Subtle manual advance control into the Landing Gallery */}
+      {onComplete && (
+        <button
+          type="button"
+          onClick={handleAdvanceToPortraits}
+          className="absolute bottom-8 right-12 z-20 cursor-pointer rounded-full border border-white/15 bg-black/25 px-5 py-2 text-[15px] font-medium tracking-[0.06em] text-white/55 uppercase backdrop-blur-md transition-[opacity,transform] duration-300 hover:text-white/95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/60"
+          style={{
+            opacity: 0.72,
+            willChange: 'opacity, transform',
+          }}
+          aria-label="Enter private gallery"
+        >
+          Continue →
+        </button>
+      )}
     </motion.section>
   );
 };

@@ -116,8 +116,8 @@ export const LOVE_STORY: LoveStoryConfig = {
   birthDateDisplay: '06 · 11 · 2007',
   senderName: 'Ashwin',
   soundtrack: {
-    title: 'Azhagiye',
-    artist: 'For Nandhu',
+    title: 'Annakiliye',
+    artist: 'Smith Asher, Dheekshitha',
     src: '/music/our-song.mp3',
   },
   slideThemes: [
@@ -181,7 +181,7 @@ export const LOVE_STORY: LoveStoryConfig = {
   },
   slide3: {
     eyebrow: 'Chapter III · Soundtrack & Memories',
-    heading: 'Azhagiye',
+    heading: 'Annakiliye',
   },
   slide4: {
     eyebrow: 'Chapter IV · Our Memories',
