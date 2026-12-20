@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, X } from 'lucide-react';
 import { LOVE_STORY } from '../config/loveStory';
-import { audioController } from '../utils/audioController';
 
 type IntroBeat = 'ready' | 'flying' | 'caught' | 'sealed' | 'opening' | 'open';
 
@@ -212,12 +211,6 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
   const handleLaunchPlane = () => {
     if (beat !== 'ready') return;
 
-    audioController.playTrack(
-      LOVE_STORY.soundtrack.src,
-      LOVE_STORY.soundtrack.title,
-      true
-    );
-
     const pathEl = flightPathRef.current;
     if (!pathEl) return;
 
@@ -352,15 +345,6 @@ export const Slide1PaperPlane: React.FC<Slide1PaperPlaneProps> = ({
     if (beatRef.current !== 'sealed' || openingLockRef.current) return;
     openingLockRef.current = true;
     crossfadeTriggeredRef.current = false;
-
-    const snap = audioController.getSnapshot();
-    if (!snap.isPlaying) {
-      audioController.playTrack(
-        LOVE_STORY.soundtrack.src,
-        LOVE_STORY.soundtrack.title,
-        true
-      );
-    }
 
     setIsClosingLetter(false);
     setIsCrossfadingToStill(false);
