@@ -11,8 +11,11 @@ export const STAGE_DIMENSIONS = {
 } as const;
 
 export const MEDIA_PATHS = {
-  /** Audio track for Slide 3 ("Annakiliye" — swap to `./music/annakiliye.mp3` if renamed in `public/music/`) */
-  soundtrack: './music/our-song.mp3',
+  /** Audio track for Slide 3 ("Pattuma" in `public/audio/`) */
+  soundtrack: './audio/Pattuma (Tamil)(KoshalWorld.Com).mp3',
+
+  /** Background audio track for Slide 4 ("Azhagiye" in `public/audio/`) */
+  portraitsSoundtrack: './audio/Azhagiye.mp3',
 
   /** Slide 1 -> Slide 2 holding-hands transition artwork */
   holdingHandsImage: './images/holding-hands-transition.png',
@@ -44,13 +47,18 @@ export const MEDIA_PATHS = {
   portraitsPortfolio: './nandhana-portraits.html',
 } as const;
 
+/** Best-known chorus/pallavi start & end window for Slide 4 "Azhagiye.mp3". */
+export const AZHAGIYEE_START_SECONDS = 30;
+export const AZHAGIYEE_END_SECONDS = 0; // 0 = loop back to AZHAGIYEE_START_SECONDS at song end
+
 /**
- * Clip-bound audio window for "Annakiliye" (Smith Asher, Dheekshitha).
- * `clipStartSec` = timestamp (sec) in the audio file when Clip 1 begins.
- * `clipEndSec`   = 0 to auto-end smoothly when Clip 9 finishes.
+ * Clip-bound audio window for "Pattuma" (Anirudh Ravichander, Ananthakrrishnan).
+ * `clipStartSec` = 133.0 (2:13 — start of "Sokka thangamadi...")
+ * `clipEndSec`   = 0 to auto-end smoothly when audio finishes.
  */
 export const SONG_TIMING = {
-  clipStartSec: 26.0,
+  clipStartSec: 133.0,
   clipEndSec: 0,
-  fadeOutMs: 800,
+  fadeOutMs: 1000,
+  lyricLeadMs: 400,
 } as const;

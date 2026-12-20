@@ -34,7 +34,7 @@ class AudioController {
     currentTitle: '',
     isPlaying: false,
     isMuted: false,
-    volume: 0.85,
+    volume: 1.0,
     currentTime: 0,
     duration: 0,
     missingNote: null,
@@ -307,43 +307,68 @@ class AudioController {
     this.state.currentTitle = title;
     this.state.missingNote = null;
 
-    const seekAndPlay = () => {
-      try {
-        this.audio.currentTime = targetStart;
-      } catch {
-        // Metadata may not be ready yet; handled on loadedmetadata below
-      }
-      this.state.currentTime = targetStart;
-      const playPromise = this.audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          if (token !== this.playToken) return;
-          this.state.isPlaying = false;
-          this.stopRaf();
-          void this.verifyTrackExists(src, title, token);
-          this.emit();
-        });
-      }
-    };
-
     try {
+      this.audio.muted = false;
       this.audio.loop = loop;
-      this.audio.volume = effectiveVol;
+      this.audio.volume = 0;
       if (!isSameTrack || !this.audio.src) {
         this.audio.src = src;
         this.audio.load();
       }
 
+      const rampIn = () => {
+        if (token !== this.playToken) return;
+        const targetVol = this.state.isMuted ? 0 : (this.state.volume || 1.0);
+        this.audio.muted = this.state.isMuted;
+        const startTime = performance.now();
+        const durationMs = 450;
+        const step = (now: number) => {
+          if (token !== this.playToken || this.audio.paused) return;
+          const t = Math.min(1, (now - startTime) / durationMs);
+          this.audio.volume = Math.max(0, Math.min(1, targetVol * t));
+          if (t < 1) {
+            this.fadeRaf = requestAnimationFrame(step);
+          } else {
+            this.fadeRaf = null;
+          }
+        };
+        this.cancelFade();
+        this.fadeRaf = requestAnimationFrame(step);
+      };
+
+      const doPlay = () => {
+        try {
+          this.audio.currentTime = targetStart;
+        } catch {
+          // Metadata may not be ready yet; handled on loadedmetadata below
+        }
+        this.state.currentTime = targetStart;
+        const playPromise = this.audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              rampIn();
+            })
+            .catch(() => {
+              if (token !== this.playToken) return;
+              this.state.isPlaying = false;
+              this.audio.volume = effectiveVol;
+              this.stopRaf();
+              void this.verifyTrackExists(src, title, token);
+              this.emit();
+            });
+        }
+      };
+
       if (this.audio.readyState >= 1) {
-        seekAndPlay();
+        doPlay();
       } else {
         const onReady = () => {
           this.audio.removeEventListener('loadedmetadata', onReady);
           if (token !== this.playToken) return;
-          seekAndPlay();
+          doPlay();
         };
         this.audio.addEventListener('loadedmetadata', onReady);
-        seekAndPlay();
       }
     } catch {
       this.state.isPlaying = false;
@@ -436,6 +461,7 @@ class AudioController {
     const clamped = Math.max(0, Math.min(1, vol));
     this.state.volume = clamped;
     this.state.isMuted = clamped === 0;
+    this.audio.muted = this.state.isMuted;
     this.audio.volume = clamped;
     this.emit();
   }
@@ -446,7 +472,8 @@ class AudioController {
 
   toggleMute(): void {
     this.state.isMuted = !this.state.isMuted;
-    this.audio.volume = this.state.isMuted ? 0 : this.state.volume || 0.85;
+    this.audio.muted = this.state.isMuted;
+    this.audio.volume = this.state.isMuted ? 0 : this.state.volume || 1.0;
     this.emit();
   }
 }

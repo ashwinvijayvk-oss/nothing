@@ -118,8 +118,8 @@ export const LOVE_STORY: LoveStoryConfig = {
   birthDateDisplay: '06 · 11 · 2007',
   senderName: 'Ashwin',
   soundtrack: {
-    title: 'Annakiliye',
-    artist: 'Smith Asher, Dheekshitha',
+    title: 'Pattuma',
+    artist: 'Anirudh Ravichander, Ananthakrrishnan',
     src: MEDIA_PATHS.soundtrack,
   },
   slideThemes: [
@@ -183,7 +183,7 @@ export const LOVE_STORY: LoveStoryConfig = {
   },
   slide3: {
     eyebrow: 'Chapter III · Soundtrack & Memories',
-    heading: 'Annakiliye',
+    heading: 'Pattuma',
   },
   slide4: {
     eyebrow: 'Chapter IV · Our Memories',

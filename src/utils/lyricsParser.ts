@@ -5,6 +5,29 @@ export interface LyricLineItem {
 }
 
 /**
+ * Timed lyric lines for the romantic verse, bridge, and chorus of "Pattuma"
+ * (provided by the user). Adjust `time` offsets or `SONG_TIMING.clipStartSec`
+ * in `src/config/mediaPaths.ts` to fine-tune sync with your audio file.
+ */
+export const PATTUMA_LYRICS: LyricLineItem[] = [
+  { time: 0.0, text: 'Sokka thangamadi', side: 'left' },
+  { time: 3.4, text: 'Nee en angam adi', side: 'right' },
+  { time: 6.8, text: 'Vaadi vandhu kattipudi', side: 'left' },
+  { time: 10.4, text: 'Nethiyadi vendi kenjidhadi', side: 'right' },
+  { time: 14.0, text: 'Thaadi mutha saravedi', side: 'left' },
+
+  { time: 19.0, text: 'En saami nee dhaanadi', side: 'right' },
+  { time: 22.8, text: 'En saavi nee dhaanadi', side: 'left' },
+  { time: 26.6, text: 'En saabam nee dhaanadi', side: 'right' },
+  { time: 30.4, text: 'En shanthi nee dhaanadi', side: 'left' },
+
+  { time: 35.6, text: 'Pottunu pottuttiye pattuma', side: 'right' },
+  { time: 39.4, text: 'Bottunu mokkittiye puppy ma', side: 'left' },
+  { time: 43.2, text: 'Sattunu suttuttiye buchima', side: 'right' },
+  { time: 47.0, text: 'Sikkula sikkittene paavama', side: 'left' },
+];
+
+/**
  * Best/hook section of "Annakiliye" (2026 Tamil single by Smith Asher & Dheekshitha).
  * Timestamps are relative to SONG_CLIP_START (elapsed = audio.currentTime - SONG_CLIP_START).
  * Can be overridden at runtime via parseLrcLyrics / parseJsonLyrics / parseLyricsAuto.

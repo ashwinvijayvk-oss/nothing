@@ -10,23 +10,31 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { LOVE_STORY, type VideoPlaylistItem } from '../config/loveStory';
 import { SONG_TIMING } from '../config/mediaPaths';
 import { audioController } from '../utils/audioController';
-import { ANNAKILIYE_LYRICS, type LyricLineItem } from '../utils/lyricsParser';
+import { PATTUMA_LYRICS, type LyricLineItem } from '../utils/lyricsParser';
 
-// Clip-bound audio window for "Annakiliye" (Smith Asher, Dheekshitha)
+// Clip-bound audio window for "Pattuma" (Anirudh Ravichander, Ananthakrrishnan)
 const SONG_CLIP_START = SONG_TIMING.clipStartSec;
 const SONG_CLIP_END = SONG_TIMING.clipEndSec;
 const AUDIO_FADEOUT_MS = SONG_TIMING.fadeOutMs;
+const LYRIC_SCROLL_MS = 120;
+const LYRIC_LINE_MS = 120;
+const LYRIC_NEIGHBOR_MS = 100;
+const LYRIC_LEAD_MS_DEFAULT = SONG_TIMING.lyricLeadMs; // 400ms ahead of vocal
+const LYRIC_SNAP_GAP_MS = 1500;
+const LYRIC_SNAP_MS = 60;
+const LYRIC_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 const DEFAULT_FALLBACK_DURATION_SEC = 84;
 const DEFAULT_FALLBACK_START_SEC = 0.0;
 const INSTRUMENTAL_GAP_MIN_SEC = 6;
 const COLOR_SAMPLE_INTERVAL_MS = 500;
 
+// Visual mood palette for "Pattuma" (warm rose-magenta, golden amber, twilight indigo, velvet coral)
 const DEFAULT_BLOBS: [string, string, string, string] = [
-  'rgba(168, 52, 82, 0.72)',
-  'rgba(196, 134, 68, 0.62)',
-  'rgba(86, 36, 112, 0.68)',
-  'rgba(132, 34, 58, 0.64)',
+  'rgba(218, 62, 118, 0.72)',
+  'rgba(238, 152, 68, 0.66)',
+  'rgba(84, 52, 168, 0.68)',
+  'rgba(182, 48, 92, 0.64)',
 ];
 
 // Subtle 4% SVG film-grain tile (static overlay, zero animation overhead)
@@ -99,7 +107,7 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
   onComplete,
 }) => {
   const playlist: VideoPlaylistItem[] = LOVE_STORY.videoPlaylist;
-  const lyrics: LyricLineItem[] = ANNAKILIYE_LYRICS;
+  const lyrics: LyricLineItem[] = PATTUMA_LYRICS;
 
   const [activeSlot, setActiveSlot] = useState<'A' | 'B'>('A');
   const [slotSrc, setSlotSrc] = useState<{ A: string; B: string }>(() => ({
@@ -110,6 +118,12 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
   const [activeIndex, setActiveIndex] = useState(-1);
   const [effectiveTime, setEffectiveTime] = useState(DEFAULT_FALLBACK_START_SEC);
   const [trackOffsetY, setTrackOffsetY] = useState(0);
+  const [snapInstant, setSnapInstant] = useState(false);
+  const [lyricLeadMs, setLyricLeadMs] = useState<number>(LYRIC_LEAD_MS_DEFAULT);
+  const lyricLeadMsRef = useRef<number>(LYRIC_LEAD_MS_DEFAULT);
+  lyricLeadMsRef.current = lyricLeadMs;
+  const activeFillRef = useRef<HTMLParagraphElement | null>(null);
+  const lastPulseKeyRef = useRef<number>(-1);
 
   // Dual-layer ambient color blobs for smooth 1.5s opacity crossfades
   const [blobLayers, setBlobLayers] = useState<{
@@ -129,7 +143,8 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
   const lyricsListRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const playedIndicesRef = useRef<Set<number>>(new Set([0]));
+  const currentClipIndexRef = useRef(0);
+  const clipWatchdogRef = useRef<number | null>(null);
   const activeSlotRef = useRef(activeSlot);
   activeSlotRef.current = activeSlot;
   const slotSrcRef = useRef(slotSrc);
@@ -142,6 +157,13 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
   const fallbackClockRef = useRef(DEFAULT_FALLBACK_START_SEC);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+
+  const clearWatchdog = useCallback(() => {
+    if (clipWatchdogRef.current !== null) {
+      window.clearTimeout(clipWatchdogRef.current);
+      clipWatchdogRef.current = null;
+    }
+  }, []);
 
   const stopClipBoundAudio = useCallback(() => {
     if (audioFadeTriggeredRef.current) return;
@@ -177,15 +199,136 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
     []
   );
 
-  // Start "Annakiliye" at SONG_CLIP_START right when Clip 1 begins on the cut into Slide 3
+  // Advance strictly 1 -> 2 -> ... -> 9, holding clip 9's final frame when done (no loop)
+  const advanceToNextClip = useCallback(
+    (reason?: string) => {
+      if (playlistCompleteRef.current) return;
+      clearWatchdog();
+      if (preloadTimerRef.current !== null) {
+        window.clearTimeout(preloadTimerRef.current);
+        preloadTimerRef.current = null;
+      }
+
+      const currIdx = currentClipIndexRef.current;
+      const nextIdx = currIdx + 1;
+
+      if (reason) {
+        console.warn(`[Slide3] Skipped clip ${currIdx + 1} (${reason})`);
+      }
+
+      if (nextIdx >= playlist.length) {
+        // Clip 9 finished — hold its final frame paused (do NOT loop or restart)
+        playlistCompleteRef.current = true;
+        const currVid =
+          activeSlotRef.current === 'A' ? videoARef.current : videoBRef.current;
+        if (currVid) {
+          currVid.loop = false;
+          currVid.pause();
+        }
+        return;
+      }
+
+      currentClipIndexRef.current = nextIdx;
+      const currSlot = activeSlotRef.current;
+      const nextSlot: 'A' | 'B' = currSlot === 'A' ? 'B' : 'A';
+      const nextVid = nextSlot === 'A' ? videoARef.current : videoBRef.current;
+      const targetSrc = playlist[nextIdx].src;
+
+      const armWatchdog = (vid: HTMLVideoElement | null, clipIdx: number) => {
+        clearWatchdog();
+        if (!vid) return;
+        const schedule = () => {
+          clearWatchdog();
+          const dur =
+            Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 10;
+          clipWatchdogRef.current = window.setTimeout(() => {
+            if (currentClipIndexRef.current === clipIdx && !playlistCompleteRef.current) {
+              advanceToNextClip('timeout waiting for ended');
+            }
+          }, (dur + 1.5) * 1000);
+        };
+        if (vid.readyState >= 1) {
+          schedule();
+        } else {
+          vid.addEventListener('loadedmetadata', schedule, { once: true });
+          schedule();
+        }
+      };
+
+      const startAndFlip = () => {
+        if (nextVid) {
+          nextVid.loop = false;
+          nextVid.muted = true;
+          try {
+            nextVid.currentTime = 0;
+          } catch {
+            // Ignore seek before ready
+          }
+          const p = nextVid.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch((err) => {
+              if (currentClipIndexRef.current === nextIdx && !playlistCompleteRef.current) {
+                advanceToNextClip(`play() rejected: ${String(err)}`);
+              }
+            });
+          }
+          armWatchdog(nextVid, nextIdx);
+        }
+
+        setActiveSlot(nextSlot);
+        activeSlotRef.current = nextSlot;
+
+        // After crossfade, preload clip (nextIdx + 1) into the inactive slot
+        preloadTimerRef.current = window.setTimeout(() => {
+          preloadTimerRef.current = null;
+          const followingIdx = nextIdx + 1;
+          if (followingIdx < playlist.length) {
+            const followingSrc = playlist[followingIdx].src;
+            if (slotSrcRef.current[currSlot] !== followingSrc) {
+              setSlotSrc((prev) => {
+                const updated = { ...prev, [currSlot]: followingSrc };
+                slotSrcRef.current = updated;
+                return updated;
+              });
+            }
+          }
+        }, 520);
+      };
+
+      if (slotSrcRef.current[nextSlot] !== targetSrc) {
+        setSlotSrc((prev) => {
+          const updated = { ...prev, [nextSlot]: targetSrc };
+          slotSrcRef.current = updated;
+          return updated;
+        });
+        if (nextVid) {
+          nextVid.src = targetSrc;
+          nextVid.load();
+        }
+        startAndFlip();
+      } else {
+        startAndFlip();
+      }
+    },
+    [clearWatchdog, playlist]
+  );
+
+  // Start "Pattuma" audibly at SONG_CLIP_START and clip 1 ONLY on mount (never on slotSrc.A change!)
   useEffect(() => {
+    currentClipIndexRef.current = 0;
+    playlistCompleteRef.current = false;
+
     const vidA = videoARef.current;
-    if (vidA && slotSrc.A) {
+    if (vidA && slotSrcRef.current.A) {
       vidA.loop = false;
       vidA.muted = true;
+      try { vidA.currentTime = 0; } catch { /* ignore */ }
       if (!clipAudioStartedRef.current) {
         clipAudioStartedRef.current = true;
         audioFadeTriggeredRef.current = false;
+        if (audioController.getVolume() < 1.0 || audioController.getSnapshot().isMuted) {
+          audioController.setVolume(1.0);
+        }
         audioController.playTrackFrom(
           LOVE_STORY.soundtrack.src,
           LOVE_STORY.soundtrack.title,
@@ -195,106 +338,84 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
       }
       const p = vidA.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => undefined);
-      }
-    }
-  }, [slotSrc.A]);
-
-  const findNextUnplayedIndex = useCallback(
-    (played: Set<number>): number => {
-      for (let i = 0; i < playlist.length; i += 1) {
-        if (!played.has(i)) return i;
-      }
-      return -1;
-    },
-    [playlist.length]
-  );
-
-  // Advance sequentially (1 -> 2 -> ... -> 9) with zero repetition via dual-video buffer
-  const advanceToNextUnplayed = useCallback(() => {
-    if (playlistCompleteRef.current) return;
-    if (preloadTimerRef.current !== null) {
-      window.clearTimeout(preloadTimerRef.current);
-      preloadTimerRef.current = null;
-    }
-
-    const nextIdx = findNextUnplayedIndex(playedIndicesRef.current);
-    if (nextIdx === -1) {
-      // Fade out "Annakiliye" smoothly on Clip 9 end, then advance into NANDHANA portrait ring
-      playlistCompleteRef.current = true;
-      stopClipBoundAudio();
-      if (onCompleteRef.current && completeTimerRef.current === null) {
-        completeTimerRef.current = window.setTimeout(() => {
-          completeTimerRef.current = null;
-          onCompleteRef.current?.();
-        }, AUDIO_FADEOUT_MS + 150);
-      }
-      return;
-    }
-
-    playedIndicesRef.current.add(nextIdx);
-    const currSlot = activeSlotRef.current;
-    const nextSlot: 'A' | 'B' = currSlot === 'A' ? 'B' : 'A';
-    const nextVid = nextSlot === 'A' ? videoARef.current : videoBRef.current;
-    const targetSrc = playlist[nextIdx].src;
-
-    const startAndFlip = () => {
-      if (nextVid) {
-        nextVid.loop = false;
-        nextVid.muted = true;
-        try {
-          nextVid.currentTime = 0;
-        } catch {
-          // Ignore seek before ready
-        }
-        const p = nextVid.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => undefined);
-        }
-      }
-
-      setActiveSlot(nextSlot);
-      activeSlotRef.current = nextSlot;
-
-      // After 0.5s opacity crossfade, preload the next unplayed clip into the old slot
-      preloadTimerRef.current = window.setTimeout(() => {
-        preloadTimerRef.current = null;
-        const followingIdx = findNextUnplayedIndex(playedIndicesRef.current);
-        if (followingIdx !== -1) {
-          const followingSrc = playlist[followingIdx].src;
-          if (slotSrcRef.current[currSlot] !== followingSrc) {
-            setSlotSrc((prev) => {
-              const updated = { ...prev, [currSlot]: followingSrc };
-              slotSrcRef.current = updated;
-              return updated;
-            });
+        p.catch((err) => {
+          if (currentClipIndexRef.current === 0 && !playlistCompleteRef.current) {
+            advanceToNextClip(`clip 1 play() rejected: ${String(err)}`);
           }
-        }
-      }, 520);
+        });
+      }
+      // Arm watchdog for clip 1
+      const armFirst = () => {
+        clearWatchdog();
+        const dur =
+          Number.isFinite(vidA.duration) && vidA.duration > 0 ? vidA.duration : 10;
+        clipWatchdogRef.current = window.setTimeout(() => {
+          if (currentClipIndexRef.current === 0 && !playlistCompleteRef.current) {
+            advanceToNextClip('timeout waiting for ended');
+          }
+        }, (dur + 1.5) * 1000);
+      };
+      if (vidA.readyState >= 1) {
+        armFirst();
+      } else {
+        vidA.addEventListener('loadedmetadata', armFirst, { once: true });
+        armFirst();
+      }
+    }
+
+    const unlockAudiblePlayback = () => {
+      if (playlistCompleteRef.current || audioFadeTriggeredRef.current) return;
+      if (audioController.getSnapshot().isMuted || audioController.getVolume() < 1.0) {
+        audioController.setVolume(1.0);
+      }
+      if (!audioController.isAudioElementPlaying()) {
+        audioController.playTrackFrom(
+          LOVE_STORY.soundtrack.src,
+          LOVE_STORY.soundtrack.title,
+          Math.max(SONG_CLIP_START, audioController.getCurrentTime() || SONG_CLIP_START),
+          false
+        );
+      }
     };
 
-    if (slotSrcRef.current[nextSlot] !== targetSrc) {
-      setSlotSrc((prev) => {
-        const updated = { ...prev, [nextSlot]: targetSrc };
-        slotSrcRef.current = updated;
-        return updated;
-      });
-      if (nextVid) {
-        nextVid.src = targetSrc;
-        nextVid.load();
+    window.addEventListener('pointerdown', unlockAudiblePlayback, { passive: true });
+    window.addEventListener('keydown', unlockAudiblePlayback);
+    return () => {
+      clearWatchdog();
+      if (preloadTimerRef.current !== null) {
+        window.clearTimeout(preloadTimerRef.current);
+        preloadTimerRef.current = null;
       }
-      startAndFlip();
-    } else {
-      startAndFlip();
-    }
-  }, [findNextUnplayedIndex, playlist, stopClipBoundAudio]);
+      window.removeEventListener('pointerdown', unlockAudiblePlayback);
+      window.removeEventListener('keydown', unlockAudiblePlayback);
+      const vA = videoARef.current;
+      const vB = videoBRef.current;
+      if (vA) {
+        vA.pause();
+        try { vA.currentTime = 0; } catch { /* ignore */ }
+      }
+      if (vB) {
+        vB.pause();
+        try { vB.currentTime = 0; } catch { /* ignore */ }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleVideoEnded = useCallback(
     (slot: 'A' | 'B') => {
       if (slot !== activeSlotRef.current) return;
-      advanceToNextUnplayed();
+      advanceToNextClip();
     },
-    [advanceToNextUnplayed]
+    [advanceToNextClip]
+  );
+
+  const handleVideoIssue = useCallback(
+    (slot: 'A' | 'B', issue: string) => {
+      if (slot !== activeSlotRef.current || playlistCompleteRef.current) return;
+      advanceToNextClip(issue);
+    },
+    [advanceToNextClip]
   );
 
   // Sample active video frame onto hidden 16x9 canvas every ~500ms for ambient color blobs
@@ -349,6 +470,29 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
     [lyrics]
   );
 
+  // Temporary live-tuning hotkeys: '[' lowers LYRIC_LEAD_MS by 50ms, ']' raises by 50ms
+  useEffect(() => {
+    const onTuneKey = (e: KeyboardEvent) => {
+      if (e.key === '[') {
+        setLyricLeadMs((prev) => {
+          const next = prev - 50;
+          lyricLeadMsRef.current = next;
+          console.log(`[Slide3] LYRIC_LEAD_MS = ${next} ms`);
+          return next;
+        });
+      } else if (e.key === ']') {
+        setLyricLeadMs((prev) => {
+          const next = prev + 50;
+          lyricLeadMsRef.current = next;
+          console.log(`[Slide3] LYRIC_LEAD_MS = ${next} ms`);
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onTuneKey);
+    return () => window.removeEventListener('keydown', onTuneKey);
+  }, []);
+
   // Real-time rAF sync against elapsed = audio.currentTime - SONG_CLIP_START + bass scaling (1.0 -> 1.08)
   useEffect(() => {
     let rafId: number | null = null;
@@ -358,13 +502,16 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
       const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (audioController.hasLoadedAudio()) {
+      let leadTimeSec = 0;
+      if (audioController.isAudioElementPlaying()) {
         const rawTime = audioController.getCurrentTime();
         if (SONG_CLIP_END > SONG_CLIP_START && rawTime >= SONG_CLIP_END) {
           stopClipBoundAudio();
         }
         const elapsed = Math.max(0, rawTime - SONG_CLIP_START);
-        syncClockAndLyrics(elapsed);
+        fallbackClockRef.current = elapsed;
+        leadTimeSec = elapsed + lyricLeadMsRef.current / 1000;
+        syncClockAndLyrics(leadTimeSec);
       } else {
         const maxLyricTime =
           lyrics.length > 0
@@ -373,7 +520,29 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
         if (!playlistCompleteRef.current) {
           fallbackClockRef.current = Math.min(maxLyricTime, fallbackClockRef.current + dt);
         }
-        syncClockAndLyrics(fallbackClockRef.current);
+        leadTimeSec = fallbackClockRef.current + lyricLeadMsRef.current / 1000;
+        syncClockAndLyrics(leadTimeSec);
+      }
+
+      // Update --fill CSS variable every frame on active line from audio.currentTime
+      if (activeFillRef.current && lyrics.length > 0) {
+        let matched = -1;
+        for (let i = 0; i < lyrics.length; i += 1) {
+          if (leadTimeSec >= lyrics[i].time) matched = i;
+          else break;
+        }
+        if (matched >= 0) {
+          const item = lyrics[matched];
+          const nextTime =
+            matched < lyrics.length - 1 ? lyrics[matched + 1].time : item.time + 5.5;
+          const fillEnd = Math.max(
+            item.time + 0.5,
+            nextTime - lyricLeadMsRef.current / 1000
+          );
+          const span = Math.max(0.5, fillEnd - item.time);
+          const fillPct = Math.max(0, Math.min(1, (leadTimeSec - item.time) / span));
+          activeFillRef.current.style.setProperty('--fill', `${(fillPct * 100).toFixed(2)}%`);
+        }
       }
 
       if (bassContainerRef.current) {
@@ -411,10 +580,31 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
     return () => ro.disconnect();
   }, [recalcTrackOffset]);
 
+  // Jump straight with no transition for one frame after tab visibility change or manual seek
+  const triggerInstantSnap = useCallback(() => {
+    setSnapInstant(true);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setSnapInstant(false);
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerInstantSnap();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [triggerInstantSnap]);
+
   // Click-to-seek on any lyric line (offset relative to SONG_CLIP_START)
   const seekTo = useCallback(
     (targetElapsedSec: number) => {
       const clamped = Math.max(0, targetElapsedSec);
+      triggerInstantSnap();
       if (audioController.hasLoadedAudio()) {
         audioController.seek(SONG_CLIP_START + clamped);
       } else {
@@ -442,7 +632,7 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
 
   return (
     <motion.section
-      aria-label="Annakiliye — Uncropped Memories & Synced Lyrics"
+      aria-label="Pattuma — Uncropped Memories & Synced Lyrics"
       initial={{ opacity: 1 }}
       animate={{ opacity: 1 }}
       className="relative h-full w-full aspect-[16/9] overflow-hidden bg-[#0B0709] select-none font-apple"
@@ -554,6 +744,8 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
             loop={false}
             preload="auto"
             onEnded={() => handleVideoEnded('A')}
+            onError={() => handleVideoIssue('A', 'error')}
+            onStalled={() => handleVideoIssue('A', 'stalled')}
             className="pointer-events-none select-none transition-opacity duration-500 ease-out"
             style={{
               gridArea: '1 / 1',
@@ -576,6 +768,8 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
             loop={false}
             preload="auto"
             onEnded={() => handleVideoEnded('B')}
+            onError={() => handleVideoIssue('B', 'error')}
+            onStalled={() => handleVideoIssue('B', 'stalled')}
             className="pointer-events-none select-none transition-opacity duration-500 ease-out"
             style={{
               gridArea: '1 / 1',
@@ -592,7 +786,7 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
           />
         </div>
 
-        {/* Clean bold title "Annakiliye" + artist credit */}
+        {/* Clean bold title "Pattuma" + artist credit */}
         <h1
           className="mt-5 m-0 text-center font-bold tracking-tight text-white"
           style={{
@@ -664,13 +858,31 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Active line anchored at y = 380px; 48px line gap; 40ms per-line stagger */}
+        {/* Active line anchored at y = 380px; single GPU-composited translate3d on stack container */}
         <div
           ref={lyricsListRef}
           className="absolute inset-x-0 flex flex-col"
           style={{
             top: '380px',
             gap: '48px',
+            transform: `translate3d(0, ${trackOffsetY}px, 0)`,
+            transition: snapInstant
+              ? 'none'
+              : (() => {
+                  const safeIdx = activeIndex >= 0 ? activeIndex : 0;
+                  const prevT = safeIdx > 0 ? lyrics[safeIdx - 1].time : -Infinity;
+                  const nextT =
+                    safeIdx < lyrics.length - 1
+                      ? lyrics[safeIdx + 1].time
+                      : (lyrics[safeIdx]?.time ?? 0) + 5.5;
+                  const currT = lyrics[safeIdx]?.time ?? 0;
+                  const isSnap =
+                    (currT - prevT) * 1000 < LYRIC_SNAP_GAP_MS ||
+                    (nextT - currT) * 1000 < LYRIC_SNAP_GAP_MS;
+                  const dur = isSnap ? LYRIC_SNAP_MS : LYRIC_SCROLL_MS;
+                  return `transform ${dur}ms ${LYRIC_EASING}`;
+                })(),
+            willChange: 'transform',
           }}
         >
           {lyrics.map((item, idx) => {
@@ -695,21 +907,35 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
                   ? 1.6
                   : 2.5;
             const scaleVal = isActive
-              ? 1.03
+              ? 1.02
               : distance === 1
-                ? 0.94
+                ? 0.8
                 : distance === 2
-                  ? 0.9
-                  : 0.87;
-            const staggerMs = Math.min(distance, 8) * 40;
+                  ? 0.76
+                  : 0.72;
 
+            const prevTime = idx > 0 ? lyrics[idx - 1].time : -Infinity;
             const nextTime =
               idx < lyrics.length - 1 ? lyrics[idx + 1].time : item.time + 5.5;
-            const span = Math.max(1.2, nextTime - item.time);
+            const gapToPrevMs = (item.time - prevTime) * 1000;
+            const gapToNextMs = (nextTime - item.time) * 1000;
+            const isFastCue =
+              gapToPrevMs < LYRIC_SNAP_GAP_MS || gapToNextMs < LYRIC_SNAP_GAP_MS;
+            // Highlight fill finishes at next cue start minus LYRIC_LEAD_MS
+            const fillEnd = Math.max(
+              item.time + 0.5,
+              nextTime - lyricLeadMs / 1000
+            );
+            const span = Math.max(0.5, fillEnd - item.time);
             const lineProgress = isActive
               ? Math.max(0, Math.min(1, (effectiveTime - item.time) / span))
               : 0;
             const words = item.text.split(' ');
+            const lineScaleMs = snapInstant ? 0 : isFastCue ? LYRIC_SNAP_MS : LYRIC_LINE_MS;
+            const lineNeighborMs = snapInstant ? 0 : isFastCue ? LYRIC_SNAP_MS : LYRIC_NEIGHBOR_MS;
+            if (isActive && lastPulseKeyRef.current !== idx) {
+              lastPulseKeyRef.current = idx;
+            }
 
             return (
               <div
@@ -727,27 +953,47 @@ export const Slide3AzhagiyeLyrics: React.FC<Slide3AzhagiyeLyricsProps> = ({
                   isRight ? 'justify-end text-right' : 'justify-start text-left'
                 }`}
                 style={{
-                  transform: `translate3d(0, ${trackOffsetY}px, 0) scale(${scaleVal})`,
+                  transform: `scale(${scaleVal})`,
                   transformOrigin: isRight ? 'right center' : 'left center',
                   opacity,
-                  filter: blurPx > 0 ? `blur(${blurPx}px)` : 'none',
-                  transitionProperty: 'transform, opacity',
-                  transitionDuration: '600ms, 550ms',
-                  transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                  transitionDelay: `${staggerMs}ms`,
-                  willChange: 'transform, opacity',
+                  filter: !isActive && blurPx > 0 ? `blur(${blurPx}px)` : 'none',
+                  transition: snapInstant
+                    ? 'none'
+                    : `transform ${lineScaleMs}ms ${LYRIC_EASING}, opacity ${lineNeighborMs}ms ${LYRIC_EASING}, filter ${lineNeighborMs}ms ${LYRIC_EASING}`,
+                  transitionDelay: '0ms',
+                  willChange: 'transform, opacity, filter',
                 }}
               >
                 <p
-                  className="m-0 max-w-[820px]"
+                  ref={isActive ? activeFillRef : undefined}
+                  className="relative m-0 max-w-[820px]"
                   style={{
-                    fontSize: isActive ? '72px' : '56px',
-                    fontWeight: isActive ? 700 : 600,
-                    lineHeight: isActive ? 1.08 : 1.14,
+                    fontSize: '72px',
+                    fontWeight: 700,
+                    lineHeight: 1.08,
                     letterSpacing: '-0.02em',
-                    color: isActive ? '#FFFFFF' : 'rgba(255, 255, 255, 0.9)',
+                    color: isActive ? '#FFFFFF' : 'rgba(255, 255, 255, 0.88)',
+                    textShadow: isActive
+                      ? '0 0 28px rgba(238, 152, 68, 0.35), 0 4px 20px rgba(0, 0, 0, 0.4)'
+                      : 'none',
+                    ['--fill' as string]: `${(lineProgress * 100).toFixed(2)}%`,
                   }}
                 >
+                  {isActive && (
+                    <motion.span
+                      key={`pulse-${idx}`}
+                      aria-hidden="true"
+                      initial={{ opacity: 0.7 }}
+                      animate={{ opacity: 0 }}
+                      transition={{ duration: 0.35, times: [0, 1], ease: [0.16, 1, 0.3, 1] }}
+                      className="pointer-events-none absolute -inset-x-4 -inset-y-2 rounded-2xl"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse 80% 70% at 50% 50%, rgba(238, 152, 68, 0.28) 0%, transparent 72%)',
+                        willChange: 'opacity',
+                      }}
+                    />
+                  )}
                   {isActive
                     ? words.map((word, wIdx) => {
                         const wordStart = wIdx / words.length;
