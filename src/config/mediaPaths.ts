@@ -40,7 +40,7 @@ export const MEDIA_PATHS = {
   landingVideo:
     'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260819_212700_3bb9329b-5c50-4257-a09b-ca85cf3654a3.mp4',
 
-  /** Self-contained WebGL2 NANDHANA portrait ring portfolio (`ombry-portraits-dark_2.html`) */
+  /** Self-contained WebGL2 NANDHANA portrait ring portfolio (`nandhana-portraits.html`) */
   portraitsPortfolio: './nandhana-portraits.html',
 } as const;
 

@@ -3,17 +3,17 @@ import { motion } from 'framer-motion';
 import { MEDIA_PATHS } from '../config/mediaPaths';
 
 /**
- * Slide 4: "NANDHANA" WebGL2 Portrait Ring Portfolio.
+ * Slide 4: "NANDHANA" WebGL2 Portrait Ring Portfolio (1920x1080).
  *
- * Renders the self-contained `ombry-portraits-dark_2.html` (served from
- * `/nandhana-portraits.html`) inside a full-bleed 1920x1080 isolated frame so:
- *  - Every global ID (`#stage`, `#numbers`, `#project`, `#thumbs`, `#picker`, etc.)
- *    and CSS reset (`*`, `html`, `body`, `button`, `.ink`, `.muted`) is completely
- *    isolated from Slides 1–3.
- *  - All embedded `Roboto` & `Arvo` `@font-face` rules, dark/light theme variables
- *    (`--bg: #181210`, `--ambient-1: #5E2819`, `--ambient-2: #3B1E18`), WebGL2 ring
- *    of 16 prints, controls (`Light`, `Front view`, `Load photos`, `Return to prints`),
- *    and `prefers-reduced-motion` handling work identically to the original.
+ * Renders the updated self-contained `nandhana-portraits.html` (served from
+ * `./nandhana-portraits.html`) inside a full-bleed 1920x1080 isolated frame so:
+ *  - Global WebGL canvas, reactive ambient backdrop layers (`#ambA` / `#ambB`),
+ *    floating flirt quotes (`.flirt-wrap`), keepsake reverse notes (`#keepsakeWrap`),
+ *    and CSS resets remain completely isolated from Slides 1–3 and LandingGallery.
+ *  - All embedded `Roboto`, `Arvo`, `KS Serif`, and `KS Script` `@font-face` rules,
+ *    photo-reactive ambient colors, dark/light theme transitions, and ring controls
+ *    (`Light`, `Front view`, `Load photos`, `Other side`, `Return to prints`) work
+ *    identically to the standalone experience under both root and `/nothing/` subpaths.
  */
 export const Slide4NandhanaPortraits: React.FC = () => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
